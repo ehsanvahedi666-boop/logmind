@@ -1,6 +1,6 @@
 //! JavaScript / TypeScript semantic rules on the tree-sitter AST.
 
-use super::{node_text, parse, walk_named};
+use super::{node_text, parse_file, walk_named};
 use crate::analyzers::{with_ctx, Analyzer};
 use crate::detect::{FileKind, Lang};
 use crate::input::SourceFile;
@@ -19,7 +19,7 @@ impl Analyzer for JsAnalyzer {
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
         let FileKind::Code(lang) = f.kind else { return vec![] };
-        let Some(tree) = parse(lang, &f.text) else { return vec![] };
+        let Some(tree) = parse_file(lang, f) else { return vec![] };
         let src = f.text.as_str();
         let mut out = vec![];
         let mut imports: Vec<Node> = vec![];

@@ -1,7 +1,7 @@
 //! Python semantic rules on the tree-sitter AST: undefined names (with typo suggestions),
 //! unused imports, bare except, mutable defaults, `== None`, always-true asserts.
 
-use super::{node_text, parse, walk_named};
+use super::{node_text, parse_file, walk_named};
 use crate::analyzers::{with_ctx, Analyzer};
 use crate::detect::{FileKind, Lang};
 use crate::input::SourceFile;
@@ -23,7 +23,7 @@ impl Analyzer for PythonAnalyzer {
         f.kind == FileKind::Code(Lang::Python)
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
-        let Some(tree) = parse(Lang::Python, &f.text) else { return vec![] };
+        let Some(tree) = parse_file(Lang::Python, f) else { return vec![] };
         let root = tree.root_node();
         let src = f.text.as_str();
         let mut out = vec![];

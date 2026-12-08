@@ -170,3 +170,12 @@ fn cancellation_stops_analysis() {
     let r = eng().analyze_paths(&[d.to_string_lossy().into()], &p);
     assert!(r.is_err());
 }
+
+#[test]
+fn xml_entities_are_reported_and_never_expanded() {
+    let lol = "<?xml version=\"1.0\"?>\n<!DOCTYPE lolz [\n<!ENTITY lol \"lol\">\n<!ENTITY lol2 \"&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;\">\n<!ENTITY xxe SYSTEM \"file:///etc/passwd\">\n]>\n<lolz>&lol2;&xxe;</lolz>\n";
+    let (r, _) = eng().analyze_text("evil.xml", lol, None, &Progress::default()).unwrap();
+    assert!(r.findings.iter().any(|f| f.rule_id == "xml.entity_declaration"));
+    let all = serde_json::to_string(&r).unwrap();
+    assert!(!all.contains("root:x:0:0"), "external entity must never be resolved");
+}

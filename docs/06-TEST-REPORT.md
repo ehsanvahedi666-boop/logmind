@@ -1,0 +1,125 @@
+# 06 — Test report
+
+Release candidate: 0.1.0 · Date: 2026-12-08 · Environment: Linux x86_64 container (Intel Xeon @ 2.10 GHz, 4 vCPU, 16 GB RAM), Rust stable, Chromium (Playwright) for browser E2E, Xvfb for the desktop smoke test.
+
+Every result below comes from a command run in that environment. States: **PASS**, **FAIL**, **SKIP**, **NOT RUN** (could not be run here), **NOT VERIFIED** (built or written, but its behaviour was not observed).
+
+## 1. Summary
+
+| Suite | Command | Tests | Result |
+|---|---|---|---|
+| Core unit tests (analyzers, parsers, RCA, remediation, storage, service API, AI gate, redaction) | `cargo test -p logmind-core --lib` | 61 | **PASS** 61/61 |
+| Labelled dataset (precision/recall) | `cargo test -p logmind-core --test dataset -- --nocapture` | 43 files, 19 expected findings | **PASS** TP 19, FP 0, FN 0 |
+| Robustness, negative and security | `cargo test -p logmind-core --test robustness` | 12 | **PASS** 12/12 |
+| Diagnostic scenarios (AC-3, demo project) | `cargo test -p logmind-core --test scenarios` | 2 | **PASS** 2/2 |
+| CLI (unit + integration) | `cargo test -p logmind-cli` | 1 + 5 | **PASS** 6/6 |
+| Browser E2E: real UI + real engine through the dev bridge | `npm run e2e` | 16 | **PASS** 16/16 |
+| Browser E2E with networking removed (`unshare -n`) | see §5 | 16 | **PASS** 16/16 |
+| Desktop smoke test: Tauri release binary under Xvfb | `scripts/smoke-linux.sh` | 1 | **PASS** |
+| Debian package: install → launch → uninstall | `dpkg -i` / `scripts/smoke-linux.sh /usr/bin/logmind-app` / `dpkg -r` | 1 | **PASS** |
+| Windows NSIS installer: cross-build | `npx tauri build --target x86_64-pc-windows-gnu --bundles nsis` | 1 | **PASS** (built; see §6) |
+| Windows: install, launch, shortcuts, WebView2, uninstall | `scripts/windows-acceptance.ps1` | 6 | **NOT RUN** (no Windows host) |
+| Windows offline installer (WebView2 bundled) | `webviewInstallMode: offlineInstaller` | — | **NOT RUN** (the Microsoft download host is blocked by this environment's network policy) |
+| Performance on the reference machine (i5-3470, 4 GB) | — | — | **NOT RUN** (see `10-PERFORMANCE-REPORT.md`) |
+
+## 2. Acceptance criteria (PRD §9)
+
+| ID | Evidence | State |
+|---|---|---|
+| AC-1 | All `cargo test --workspace --release` suites pass; dataset reports 0 FP / 0 FN | PASS |
+| AC-2 | `analyzers::code::tests::detects_syntax_errors_in_each_language` checks a broken fixture for each of the 16 grammars at the expected line; the dataset adds Python/JS/Go/Rust/Java cases | PASS |
+| AC-3 | `scenarios::db_outage_log_heads_the_chain_and_http_errors_are_symptoms`: the DB outage heads the single chain as PRIMARY and the three HTTP 500s are SYMPTOM in the same chain | PASS |
+| AC-4 | E2E "fix review → apply to disk → verified → undo restores the original" (byte-identical comparison) and `service::tests` (backup, SHA-256 guard, undo refusal after external change) | PASS |
+| AC-5 | 16 Playwright tests (§4) | PASS |
+| AC-6 | `scripts/smoke-linux.sh`: process alive, SQLite database created, window rendered (screenshot `test-results/smoke/desktop.png`) | PASS |
+| AC-7 | Installer built; SHA-256 in `release/SHA256SUMS` (copy committed as `docs/SHA256SUMS.txt`). Installation and launch on Windows: **NOT RUN** | PARTIAL |
+| AC-8 | Engine, CLI, desktop smoke test and the full E2E suite pass inside a network namespace with no external interface (§5) | PASS |
+
+## 3. Dataset measurement
+
+`tests/dataset/` holds 43 small files: defective files across 12 languages and 9 data formats, clean files that must produce nothing above Info, and 7 **false-positive traps**:
+
+- `eval(` and `shell=True` inside a comment and a string;
+- `== null` in JS (an intentional idiom);
+- `from math import *`;
+- placeholder credentials;
+- the words "error" and "retrying" in INFO lines;
+- config keys such as `PASSWORD_MIN_LENGTH` and `API_KEY_HEADER`.
+
+`expect.json` lists the exact set of rule IDs expected above Info for each file.
+
+Result: **TP 19 · FP 0 · FN 0 · precision 1.000 · recall 1.000.**
+
+How to read this result:
+
+- The dataset was written and labelled by the developer, alongside the rules. It is a regression gate, not an independent benchmark. Real-world precision will be lower.
+- Building it found and fixed two real defects:
+  - compound secret keys such as `AWS_SECRET_ACCESS_KEY` were not detected (a false negative);
+  - the SQL-format rule missed `.query(...)`.
+
+Dogfooding: running the analyzer on LogMind's own source (101 files) gave the following findings above Info:
+
+- **9 secret detections**, all in test fixtures that deliberately contain secret-shaped strings. They are correct detections and are masked in the output.
+- **1 `innerHTML` sink** in `ui/js/dom.js`, where it is used only with the static icon table. A reviewer can see that this is a true pattern match.
+
+## 4. Browser E2E coverage (`tests/e2e/run.mjs`)
+
+Each test drives the real UI (`ui/`) against the real engine (`logmind serve-dev`, bound to 127.0.0.1 with a per-run 256-bit token):
+
+1. The bridge rejects requests without the token (401) and refuses path traversal.
+2. First run shows the welcome screen; Persian sets `dir=rtl`, English restores LTR.
+3. A project folder is analyzed by path, opening the workspace with ≥ 8 findings.
+4. Selecting a finding fills the inspector, highlights the exact span in the viewer (`rowz`), and all five tabs open.
+5. Severity filter and text search narrow the table.
+6. The J/K keyboard navigation works.
+7. A fix is reviewed and applied:
+   - pre-apply verification shows PASS;
+   - the fix is applied after a confirmation dialog;
+   - the file on disk becomes valid JSON;
+   - undo restores byte-identical content.
+8. Rejecting a fix leaves the file byte-identical.
+9. The root-cause page renders the causal chains.
+10. The offline assistant answers with the "Deterministic explanation" label.
+11. Reports:
+    - the HTML preview renders;
+    - HTML, PDF, JSON and TXT downloads are valid (the PDF magic bytes are checked and the JSON parses);
+    - none of them contains the absolute project path.
+12. The paste dialog works: pasted JSON is analyzed, and the fix review offers copy/download but **not** apply-to-disk.
+13. History lists two analyses and deletes one; purge with the wrong confirmation text keeps everything.
+14. Settings persist across a reload: light theme, the AI provider (Ollama), and Persian.
+15. The About page renders diagnostics and the support matrix.
+16. No uncaught errors appear in the browser console across the whole run.
+
+Screenshots of each step are written to `test-results/e2e/` (not committed).
+
+What browser E2E does **not** cover:
+
+- the native Tauri open-file and save dialogs;
+- native drag-and-drop paths (the desktop-only code path).
+
+The smoke test shows that the desktop app starts and that IPC works (the status bar reads "Engine ready · desktop"). Clicking through the native dialogs was **NOT VERIFIED**.
+
+## 5. Offline run
+
+```bash
+unshare -n env -u HTTPS_PROXY -u https_proxy NO_PROXY='*' sh -c 'python3 scripts/lo-up.py && node tests/e2e/run.mjs'
+```
+
+Inside the namespace, `curl https://example.com` fails ("external network: unreachable") and all 16 E2E tests PASS. `unshare -n scripts/smoke-linux.sh` also PASS: the desktop app starts with no network. Details are in `11-OFFLINE-VERIFICATION.md`.
+
+## 6. Windows
+
+The installer is cross-compiled on Linux (MinGW-w64 + NSIS): `LogMind_0.1.0_x64-setup.exe`. Cross-building is described by Tauri as experimental. The installer is **unsigned**.
+
+Nothing was installed or run on Windows. `docs/08-WINDOWS-ACCEPTANCE.md` and `scripts/windows-acceptance.ps1` define the procedure. The CI job `windows` in `.github/workflows/ci.yml` runs it on `windows-2022` once the repository is pushed to GitHub. That job has **not** been run.
+
+## 7. Defects found and fixed during testing
+
+| # | Defect | Fix |
+|---|---|---|
+| 1 | An `ERROR …` line followed by a Python traceback produced two events, and RCA wrongly concluded that "process crash causes connection refused" | The traceback now merges into the preceding levelled event; regression test `levelled_message_followed_by_traceback_is_one_event` |
+| 2 | Dialog buttons whose value was boolean `true` lost their `data-action` attribute (UI hook) | `String(value)` |
+| 3 | `AWS_SECRET_ACCESS_KEY=…` was not detected | Compound key names, with config-key suffix exclusions; dataset traps added |
+| 4 | `conn.query("…%s" % x)` was not flagged as SQL injection | Rule extended |
+| 5 | A non-existent input path produced an empty "successful" analysis | The engine now fails with the "not found" notice |
+| 6 | A 20,000-line file of syntax garbage took 20 s, because tree-sitter error recovery is superlinear and the file was parsed twice | Each file is parsed once per thread; the parser budget is now 5 s, after which an Info "not parsed" is reported (measured: 5.0 s) |

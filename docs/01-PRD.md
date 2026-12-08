@@ -74,7 +74,7 @@ Welcome/first launch · Dashboard · Analysis workspace (input, file explorer, v
 |---|---|
 | AC-1 | `cargo test --workspace` passes; dataset regression suite reports 0 unexpected false positives/negatives on the labelled set |
 | AC-2 | Each language in §4.3 detects a syntax error at the correct line in its fixture |
-| AC-3 | Log fixture with DB outage → DB connection failure ranked root cause, downstream HTTP 500s marked symptoms |
+| AC-3 | Log fixture with DB outage → DB connection failure heads the causal chain (PRIMARY: first observed failure — the reason the DB is down is not in the evidence, so it is not claimed as a verified root cause); downstream HTTP 500s marked SYMPTOM |
 | AC-4 | Fix apply → backup exists, file changed, finding gone on re-verify; undo restores original hash |
 | AC-5 | Browser E2E suite drives the real UI against the real backend: analyze, filter, navigate, diff, approve, export, theme, RTL |
 | AC-6 | Linux release build of the Tauri app launches (Xvfb smoke test) |

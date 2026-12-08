@@ -41,6 +41,9 @@ pub fn grammar_confidence(l: Lang) -> Confidence {
     }
 }
 
+/// Parser time budget per file; pathological inputs report `syntax.not_parsed` instead of hanging.
+pub const PARSE_TIMEOUT_SECS: u64 = 5;
+
 pub fn parse(l: Lang, text: &str) -> Option<Tree> {
     if text.len() > MAX_PARSE_BYTES {
         return None;
@@ -48,9 +51,28 @@ pub fn parse(l: Lang, text: &str) -> Option<Tree> {
     let mut p = Parser::new();
     p.set_language(&language(l)).ok()?;
     let start = std::time::Instant::now();
-    let mut cb = |_: &tree_sitter::ParseState| start.elapsed().as_secs() >= 10;
+    let mut cb = |_: &tree_sitter::ParseState| start.elapsed().as_secs() >= PARSE_TIMEOUT_SECS;
     let opts = tree_sitter::ParseOptions::new().progress_callback(&mut cb);
     p.parse_with_options(&mut |i, _| if i < text.len() { &text.as_bytes()[i..] } else { &[] }, None, Some(opts))
+}
+
+thread_local! {
+    static LAST_TREE: std::cell::RefCell<Option<(String, Lang, Option<Tree>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Parse a source file once per thread: the syntax, semantic and project analyzers of the same
+/// file share the tree (and a parser timeout is not paid twice).
+pub fn parse_file(l: Lang, f: &SourceFile) -> Option<Tree> {
+    LAST_TREE.with(|c| {
+        if let Some((sha, lang, tree)) = &*c.borrow() {
+            if *lang == l && *sha == f.sha256 {
+                return tree.clone();
+            }
+        }
+        let t = parse(l, &f.text);
+        *c.borrow_mut() = Some((f.sha256.clone(), l, t.clone()));
+        t
+    })
 }
 
 pub fn node_text<'a>(n: Node, src: &'a str) -> &'a str {
@@ -68,7 +90,7 @@ impl Analyzer for SyntaxAnalyzer {
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
         let FileKind::Code(lang) = f.kind else { return vec![] };
-        let Some(tree) = parse(lang, &f.text) else {
+        let Some(tree) = parse_file(lang, f) else {
             return vec![Finding::new("syntax.not_parsed", "syntax", Category::Unsupported, Severity::Info, Confidence::Verified, format!("File not parsed (larger than {} MiB or parser timeout)", MAX_PARSE_BYTES / 1_048_576), &f.path, 1, 1)];
         };
         let mut out = vec![];

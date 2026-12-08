@@ -23,7 +23,7 @@ jobs:
       - name: Build CLI and desktop app
         run: cargo build --release -p logmind-cli -p logmind-app
       - name: End-to-end UI tests (Playwright, dev bridge)
-        run: npx playwright install --with-deps chromium && npm run e2e
+        run: npm install --no-save playwright && npx playwright install --with-deps chromium && npm run e2e
       - name: Desktop smoke test under Xvfb
         run: scripts/smoke-linux.sh
       - name: Debian package

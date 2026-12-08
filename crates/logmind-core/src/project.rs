@@ -1,7 +1,7 @@
 //! Multi-file correlation: relative import resolution, log stack frames → project source,
 //! runtime errors → manifests / environment files.
 
-use crate::analyzers::code::{node_text, parse, walk_named};
+use crate::analyzers::code::{node_text, parse_file, walk_named};
 use crate::analyzers::manifest::{base_name, manifest_type};
 use crate::detect::{FileKind, Lang};
 use crate::input::SourceFile;
@@ -94,7 +94,7 @@ fn unresolved_imports(f: &SourceFile, idx: &ProjectIndex) -> Vec<Finding> {
     let mut specs: Vec<(String, u32, u32)> = vec![];
     match lang {
         Lang::JavaScript | Lang::TypeScript | Lang::Tsx => {
-            let Some(tree) = parse(lang, &f.text) else { return vec![] };
+            let Some(tree) = parse_file(lang, f) else { return vec![] };
             walk_named(tree.root_node(), |n| {
                 let src_node = match n.kind() {
                     "import_statement" | "export_statement" => n.child_by_field_name("source"),
