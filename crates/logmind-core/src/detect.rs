@@ -92,6 +92,8 @@ impl FileKind {
     /// Parse a user-supplied kind hint (used for pasted text).
     pub fn from_hint(s: &str) -> Option<FileKind> {
         let s = s.to_ascii_lowercase();
+        let s = s.strip_prefix("code(").and_then(|x| x.strip_suffix(')')).map(|x| x.to_string()).unwrap_or(s);
+        let s = if s == "javascript" { "js".to_string() } else if s == "typescript" { "ts".to_string() } else if s == "csharp" { "cs".to_string() } else if s == "cpp" { "cpp".to_string() } else if s == "powershell" { "ps1".to_string() } else { s };
         Some(match s.as_str() {
             "json" => FileKind::Json,
             "yaml" | "yml" => FileKind::Yaml,

@@ -11,3 +11,12 @@ pub mod model;
 pub mod redact;
 
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub mod ai;
+pub mod engine;
+pub mod pdf;
+pub mod project;
+pub mod rca;
+pub mod remediation;
+pub mod report;
+pub mod service;
+pub mod storage;
