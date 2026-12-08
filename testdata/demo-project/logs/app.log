@@ -1,0 +1,19 @@
+2026-11-30 10:14:02,118 INFO  app.server Starting worker pid=4121
+2026-11-30 10:14:02,301 INFO  app.server Listening on 0.0.0.0:8080
+2026-11-30 10:14:05,880 ERROR app.server Unhandled exception while handling request
+Traceback (most recent call last):
+  File "/srv/app/app/main.py", line 14, in handler
+    conn = connect(settings["database"]["host"], settings["database"]["port"])
+  File "/srv/app/app/db.py", line 5, in connect
+    s = socket.create_connection((host, port), timeout=3)
+ConnectionRefusedError: [Errno 111] Connection refused
+2026-11-30 10:14:06,002 WARNING app.server Request GET /users took 3120 ms
+2026-11-30 10:14:07,412 ERROR app.server Unhandled exception while handling request
+Traceback (most recent call last):
+  File "/srv/app/app/main.py", line 14, in handler
+    conn = connect(settings["database"]["host"], settings["database"]["port"])
+  File "/srv/app/app/db.py", line 5, in connect
+    s = socket.create_connection((host, port), timeout=3)
+ConnectionRefusedError: [Errno 111] Connection refused
+2026-11-30 10:14:09,950 ERROR app.worker Task failed: KeyError: 'REDIS_URL'
+2026-11-30 10:14:10,001 INFO  app.server Shutting down

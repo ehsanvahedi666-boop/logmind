@@ -381,6 +381,13 @@ impl Service {
         })
     }
 
+    /// Cancel all running analyses (called on application exit).
+    pub fn shutdown(&self) {
+        for j in self.jobs.lock().unwrap().values() {
+            j.progress.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     fn start_job<F>(&self, f: F) -> Value
     where
         F: FnOnce(&Engine, &Progress) -> Result<(AnalysisResult, Vec<SourceFile>, Vec<(String, String)>)> + Send + 'static,

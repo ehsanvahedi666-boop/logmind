@@ -166,6 +166,19 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
 
         // Python traceback state machine
         if PY_TB.is_match(raw.trim_start()) || raw.contains("Traceback (most recent call last):") {
+            // A traceback printed right after a levelled message ("ERROR Unhandled exception") is
+            // the same event: the exception becomes its title, the message is kept as context.
+            if !pending_py_chain {
+                if let Some(e) = prev_line_event.filter(|&e| events[e].end_line + 1 == lno && events[e].frames.is_empty() && events[e].lang == "log") {
+                    let msg = std::mem::replace(&mut events[e].title, "Python exception".into());
+                    events[e].wrapped_by.push(msg);
+                    events[e].lang = "python";
+                    events[e].end_line = lno;
+                    in_py_tb = Some(e);
+                    current = in_py_tb;
+                    continue;
+                }
+            }
             let chained = if pending_py_chain { events.len().checked_sub(1) } else { None };
             events.push(Event { line: lno, end_line: lno, ts: last_ts.clone(), level: Level::Error, title: "Python exception".into(), wrapped_by: vec![], frames: vec![], chained_from: chained, sample: raw.to_string(), lang: "python" });
             in_py_tb = Some(events.len() - 1);
@@ -259,7 +272,8 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
         }
 
         let msg = message(raw);
-        let sigs = knowledge::match_signatures(raw);
+        // Performance: INFO/DEBUG/TRACE lines are not matched against failure signatures.
+        let sigs = if matches!(level, Some(Level::Info | Level::Debug | Level::Trace)) { vec![] } else { knowledge::match_signatures(raw) };
         let error_level = matches!(level, Some(Level::Error | Level::Fatal));
         let warn_with_sig = matches!(level, Some(Level::Warn)) && sigs.iter().any(|s| s.id != "perf.slow");
         let header = header_title(raw.trim());
@@ -427,6 +441,15 @@ mod tests {
         assert!(e[0].title.starts_with("NameError"));
         assert!(e[0].evidence.iter().any(|x| x.kind == "frame" && x.line == Some(12)));
         assert_eq!(e[0].rule_id, "log.name.error");
+    }
+    #[test]
+    fn levelled_message_followed_by_traceback_is_one_event() {
+        let e = run("2026-01-01 10:00:00 ERROR srv Unhandled exception\nTraceback (most recent call last):\n  File \"/x/app.py\", line 3, in h\n    c()\nConnectionRefusedError: [Errno 111] Connection refused\n");
+        let errs: Vec<_> = e.iter().filter(|f| f.rule_id != "log.summary").collect();
+        assert_eq!(errs.len(), 1, "{:?}", errs.iter().map(|f| &f.title).collect::<Vec<_>>());
+        assert!(errs[0].title.starts_with("ConnectionRefusedError"));
+        assert_eq!(errs[0].line, 1);
+        assert!(errs[0].evidence.iter().any(|x| x.kind == "wrapped_by" && x.text.contains("Unhandled exception")));
     }
     #[test]
     fn java_caused_by_reports_innermost() {

@@ -1,0 +1,12 @@
+{
+  "name": "logmind-dev-tools",
+  "private": true,
+  "description": "Development tooling only (Tauri CLI). End users never need Node.js.",
+  "scripts": {
+    "tauri": "tauri",
+    "e2e": "node tests/e2e/run.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

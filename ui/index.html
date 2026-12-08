@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; frame-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost">
+  <title>LogMind</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app">
+    <nav class="rail" id="rail" aria-label="Main navigation"></nav>
+    <main id="view" tabindex="-1"></main>
+    <footer class="statusbar" id="status" role="status"></footer>
+  </div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="dialogs"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+/* LogMind design tokens — see docs/03-DESIGN-SYSTEM.md */
+@font-face { font-family: "Inter"; src: url("../assets/fonts/inter-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("../assets/fonts/inter-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("../assets/fonts/inter-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("../assets/fonts/inter-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("../assets/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("../assets/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Vazirmatn"; src: url("../assets/fonts/Vazirmatn-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+:root {
+  --bg-0:#0d1014; --bg-1:#13171d; --bg-2:#1a1f27; --bg-3:#222834; --line:#262c36; --line-strong:#343c49;
+  --text-0:#e8ecf1; --text-1:#a3adbb; --text-2:#6b7685;
+  --accent:#3cc9e6; --accent-ink:#04141a; --accent-soft:rgba(60,201,230,.12);
+  --sev-critical:#ff4d6a; --sev-high:#ff8a3d; --sev-medium:#f2c94c; --sev-low:#5fb3ff; --sev-info:#8b95a5;
+  --ok:#3ddc97; --warn:#f2c94c; --err:#ff4d6a;
+  --code-bg:#0f1318; --code-kw:#c792ea; --code-str:#c3e88d; --code-num:#f78c6c; --code-com:#5c6773; --code-fn:#82aaff; --code-type:#ffcb6b;
+  --diff-add:rgba(61,220,151,.13); --diff-del:rgba(255,77,106,.14); --hl-line:rgba(60,201,230,.10);
+  --shadow:0 12px 40px rgba(0,0,0,.45);
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s7:28px; --s8:32px;
+  --r-sm:6px; --r-md:10px;
+  --font-ui:"Inter", "Vazirmatn", "Segoe UI", system-ui, sans-serif;
+  --font-mono:"JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:15px; --fs-xl:18px; --fs-2xl:24px; --fs-3xl:32px;
+  --rail:56px; --sidebar:268px; --inspector:400px; --status:26px;
+  --t-fast:120ms; --t-med:180ms;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg-0:#f6f7f9; --bg-1:#ffffff; --bg-2:#eef1f5; --bg-3:#e4e8ee; --line:#dde2e9; --line-strong:#c8ced6;
+  --text-0:#11151a; --text-1:#4a5462; --text-2:#6f7987;
+  --accent:#0a84a8; --accent-ink:#ffffff; --accent-soft:rgba(10,132,168,.10);
+  --sev-critical:#d1173a; --sev-high:#c85a0c; --sev-medium:#9a7400; --sev-low:#1f6fc4; --sev-info:#6b7685;
+  --ok:#178a5a; --warn:#9a7400; --err:#d1173a;
+  --code-bg:#fbfcfd; --code-kw:#7c3aed; --code-str:#267a3c; --code-num:#b4441c; --code-com:#8a94a3; --code-fn:#1d5fc2; --code-type:#9a6400;
+  --diff-add:rgba(23,138,90,.12); --diff-del:rgba(209,23,58,.10); --hl-line:rgba(10,132,168,.10);
+  --shadow:0 12px 40px rgba(20,30,40,.18);
+  color-scheme: light;
+}
+:root[lang="fa"] { --font-ui:"Vazirmatn", "Inter", "Segoe UI", system-ui, sans-serif; --fs-md:13.5px; }
+@media (prefers-reduced-motion: reduce) { :root { --t-fast:0ms; --t-med:0ms; } }
