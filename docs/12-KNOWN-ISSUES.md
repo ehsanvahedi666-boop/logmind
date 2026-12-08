@@ -1,7 +1,7 @@
 # 12 — Known issues and limitations (0.1.0)
 
 ## Not verified / not run
-1. **Windows not tested on Windows.** The installer was cross-built on Linux; installation, launch, shortcuts, WebView2 bootstrap and uninstall are NOT RUN (`08-WINDOWS-ACCEPTANCE.md`).
+1. **Windows desktop not tested interactively.** Automated install, launch and uninstall pass on Windows Server 2022 in CI. Windows 10/11 desktop, the GUI checks and the WebView2 bootstrap download are NOT RUN (`08-WINDOWS-ACCEPTANCE.md`).
 2. **No offline Windows installer.** It was not built, because the WebView2 standalone package could not be downloaded in the build environment.
 3. **Unsigned installer.** SmartScreen shows a warning.
 4. **Reference hardware (i5-3470 / 4 GB) not measured** (`10-PERFORMANCE-REPORT.md`).

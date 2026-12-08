@@ -18,7 +18,9 @@ Every result below comes from a command run in that environment. States: **PASS*
 | Desktop smoke test: Tauri release binary under Xvfb | `scripts/smoke-linux.sh` | 1 | **PASS** |
 | Debian package: install → launch → uninstall | `dpkg -i` / `scripts/smoke-linux.sh /usr/bin/logmind-app` / `dpkg -r` | 1 | **PASS** |
 | Windows NSIS installer: cross-build | `npx tauri build --target x86_64-pc-windows-gnu --bundles nsis` | 1 | **PASS** (built; see §6) |
-| Windows: install, launch, shortcuts, WebView2, uninstall | `scripts/windows-acceptance.ps1` | 6 | **NOT RUN** (no Windows host) |
+| Rust test suites on Windows (GitHub Actions `windows-2022`) | `cargo test --workspace --release` | 80 (the 2 Unix-only tests are excluded) | **PASS** |
+| Windows: install, launch, shortcuts, WebView2, uninstall (GitHub Actions, Windows Server 2022) | `scripts/windows-acceptance.ps1` | 6 | **PASS** 6/6 (Windows 10/11 desktop and manual GUI checks: NOT RUN) |
+| Linux CI (GitHub Actions `ubuntu-24.04`): all suites, E2E, `.deb`, smoke test | `.github/workflows/ci.yml` | — | **PASS** (run 48179521009) |
 | Windows offline installer (WebView2 bundled) | `webviewInstallMode: offlineInstaller` | — | **NOT RUN** (the Microsoft download host is blocked by this environment's network policy) |
 | Performance on the reference machine (i5-3470, 4 GB) | — | — | **NOT RUN** (see `10-PERFORMANCE-REPORT.md`) |
 
@@ -32,7 +34,7 @@ Every result below comes from a command run in that environment. States: **PASS*
 | AC-4 | E2E "fix review → apply to disk → verified → undo restores the original" (byte-identical comparison) and `service::tests` (backup, SHA-256 guard, undo refusal after external change) | PASS |
 | AC-5 | 16 Playwright tests (§4) | PASS |
 | AC-6 | `scripts/smoke-linux.sh`: process alive, SQLite database created, window rendered (screenshot `test-results/smoke/desktop.png`) | PASS |
-| AC-7 | Installer built; SHA-256 in `release/SHA256SUMS` (copy committed as `docs/SHA256SUMS.txt`). Installation and launch on Windows: **NOT RUN** | PARTIAL |
+| AC-7 | Installer built; SHA-256 in `release/SHA256SUMS` (copy committed as `docs/SHA256SUMS.txt`). Silent install, launch, database creation and uninstall: PASS on Windows Server 2022 in CI. Windows 10/11 desktop and manual GUI checks: NOT RUN | PARTIAL |
 | AC-8 | Engine, CLI, desktop smoke test and the full E2E suite pass inside a network namespace with no external interface (§5) | PASS |
 
 ## 3. Dataset measurement
@@ -111,7 +113,20 @@ Inside the namespace, `curl https://example.com` fails ("external network: unrea
 
 The installer is cross-compiled on Linux (MinGW-w64 + NSIS): `LogMind_0.1.0_x64-setup.exe`. Cross-building is described by Tauri as experimental. The installer is **unsigned**.
 
-Nothing was installed or run on Windows. `docs/08-WINDOWS-ACCEPTANCE.md` and `scripts/windows-acceptance.ps1` define the procedure. The CI job `windows` in `.github/workflows/ci.yml` runs it on `windows-2022` once the repository is pushed to GitHub. That job has **not** been run.
+After the repository was pushed, the CI job `windows` (GitHub Actions `windows-2022`, run 48179521009) did the following:
+
+- ran all Rust suites on Windows: **PASS**;
+- built the installer natively;
+- ran `scripts/windows-acceptance.ps1`: silent install, executable present, Start-menu shortcut, WebView2 present, launch with database creation, and silent uninstall all **PASS**; the main-process working set was 24.1 MB.
+
+Not covered there:
+
+- a Windows 10/11 desktop;
+- interactive GUI checks (W7–W13);
+- the WebView2 download path;
+- the reference hardware.
+
+A first CI run (48177531619) failed in the Linux smoke test. The cause was an unbuilt package plus the Ubuntu 24.04 user-namespace restriction for WebKitGTK. The workflow now builds the `.deb` first and relaxes that restriction; the second run passed.
 
 ## 7. Defects found and fixed during testing
 

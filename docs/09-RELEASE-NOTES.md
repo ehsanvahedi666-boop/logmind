@@ -60,7 +60,7 @@ First release. LogMind is a desktop diagnostic workbench for source code, logs, 
 
 | File | Platform | Notes |
 |---|---|---|
-| `LogMind_0.1.0_x64-setup.exe` | Windows 10/11 x64 | NSIS, per-user, online WebView2 bootstrapper, unsigned. **Not tested on Windows.** |
+| `LogMind_0.1.0_x64-setup.exe` | Windows 10/11 x64 | NSIS, per-user, online WebView2 bootstrapper, unsigned. Automated install, launch and uninstall pass on Windows Server 2022 (CI); interactive Windows 10/11 checks are not yet done. |
 | `LogMind_0.1.0_amd64.deb` | Debian/Ubuntu x64 | Install, launch and uninstall tested |
 | `logmind` | Linux x64 CLI | |
 
@@ -71,7 +71,7 @@ SHA-256 checksums are in `release/SHA256SUMS` (copy committed as `docs/SHA256SUM
 The test summary is in `06-TEST-REPORT.md`:
 
 - all automated suites pass on Linux;
-- Windows execution is NOT RUN;
+- on Windows, the automated tests and the install/launch/uninstall checks pass in CI (Server 2022), while interactive Windows 10/11 checks are NOT RUN;
 - the offline Windows installer is NOT RUN.
 
 ## Known issues

@@ -17,7 +17,7 @@ Persian user guide: [`docs/fa/user-manual.md`](docs/fa/user-manual.md) · Instal
 | | |
 |---|---|
 | Linux desktop app (Tauri / WebKitGTK) | built; smoke-tested; `.deb` install/uninstall tested |
-| Windows installer (NSIS, x64) | built by cross-compilation; **not yet tested on Windows** (`docs/08-WINDOWS-ACCEPTANCE.md`) |
+| Windows installer (NSIS, x64) | built natively in CI; automated install, launch and uninstall pass on Windows Server 2022; interactive Windows 10/11 checks pending (`docs/08-WINDOWS-ACCEPTANCE.md`) |
 | Automated tests | see `docs/06-TEST-REPORT.md` |
 
 ## Repository layout
