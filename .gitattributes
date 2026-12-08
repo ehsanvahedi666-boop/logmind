@@ -1,0 +1,7 @@
+# Keep fixtures byte-identical on every OS (Windows checkouts would otherwise convert to CRLF).
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.ico binary
+*.icns binary
+*.woff2 binary
