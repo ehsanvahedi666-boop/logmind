@@ -1,0 +1,15 @@
+[package]
+name = "logmind-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "logmind"
+path = "src/main.rs"
+
+[dependencies]
+logmind-core = { path = "../logmind-core" }
+serde_json.workspace = true
+anyhow.workspace = true
+tiny_http = "0.12"
