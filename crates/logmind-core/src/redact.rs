@@ -58,5 +58,6 @@ mod tests {
         assert!(!r.contains("MIIB"));
         assert!(r.contains("ok line") && r.contains("after"));
         assert_eq!(mask("short"), "…[5 chars redacted]");
+        assert!(!redact("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYzQ8sP3vT1kLm").contains("K7MDENG"));
     }
 }

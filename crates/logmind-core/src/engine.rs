@@ -47,6 +47,9 @@ impl Engine {
         let start = std::time::Instant::now();
         progress.set_stage("collecting");
         let collected = input::collect(paths, &self.limits)?;
+        if collected.files.is_empty() && collected.roots.is_empty() {
+            anyhow::bail!("{}", if collected.notices.is_empty() { "no files to analyze".to_string() } else { collected.notices.join("; ") });
+        }
         progress.total.store(collected.files.len(), Ordering::Relaxed);
         progress.set_stage("analyzing");
         let files: Vec<SourceFile> = collected.files.iter().filter_map(|r| input::load(r).ok()).collect();

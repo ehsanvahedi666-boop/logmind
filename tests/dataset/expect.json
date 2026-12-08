@@ -1,0 +1,84 @@
+{
+ "bash_clean.sh": [],
+ "c_clean.c": [],
+ "c_gets.c": [
+  "sec.c.gets"
+ ],
+ "cs_clean.cs": [],
+ "csv_clean.csv": [],
+ "csv_ragged.csv": [
+  "csv.field_count"
+ ],
+ "env_clean.env": [],
+ "go_clean.go": [],
+ "go_syntax.go": [
+  "syntax.missing"
+ ],
+ "ini_clean.ini": [],
+ "java_clean.java": [],
+ "java_syntax.java": [
+  "syntax.missing"
+ ],
+ "js_clean.js": [],
+ "js_eq.js": [
+  "js.loose_equality",
+  "js.debugger"
+ ],
+ "js_syntax.js": [
+  "syntax.missing"
+ ],
+ "json_clean.json": [],
+ "json_dupkey.json": [
+  "json.duplicate_key"
+ ],
+ "json_trailing.json": [
+  "json.trailing_comma"
+ ],
+ "log_clean.log": [],
+ "log_oom.log": [
+  "log.mem.oom"
+ ],
+ "md_clean.md": [],
+ "php_clean.php": [],
+ "py_clean.py": [],
+ "py_security.py": [
+  "sec.py.pickle",
+  "sec.py.shell_true"
+ ],
+ "py_syntax.py": [
+  "syntax.error"
+ ],
+ "py_undefined.py": [
+  "py.undefined_name"
+ ],
+ "rust_clean.rs": [],
+ "rust_syntax.rs": [
+  "syntax.error"
+ ],
+ "secret.env": [
+  "secret.assignment"
+ ],
+ "sql_clean.sql": [],
+ "sql_delete.sql": [
+  "sql.delete_no_where"
+ ],
+ "toml_bad.toml": [
+  "toml.parse"
+ ],
+ "toml_clean.toml": [],
+ "trap_cfg.env": [],
+ "trap_js_null.js": [],
+ "trap_log_info_error_word.log": [],
+ "trap_placeholder.env": [],
+ "trap_py_comment.py": [],
+ "trap_py_dynamic.py": [],
+ "ts_clean.ts": [],
+ "xml_clean.xml": [],
+ "xml_unclosed.xml": [
+  "xml.parse"
+ ],
+ "yaml_clean.yaml": [],
+ "yaml_tab.yaml": [
+  "yaml.tab_indent"
+ ]
+}

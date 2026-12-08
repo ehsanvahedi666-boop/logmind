@@ -189,7 +189,7 @@ static SECRET_RULES: Lazy<Vec<SecretRule>> = Lazy::new(|| {
         r("secret.anthropic_openai", r"\b(sk-(?:ant-|proj-)?[A-Za-z0-9_\-]{32,})\b", "AI provider API key", 1, Severity::Critical, Confidence::High),
         r("secret.jwt", r"\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b", "JSON Web Token", 1, Severity::Medium, Confidence::High),
         r("secret.url_password", r"\b[a-z][a-z0-9+.\-]*://[^\s:/@]+:([^\s@/]{3,})@[^\s]+", "Password embedded in connection URL", 1, Severity::High, Confidence::High),
-        r("secret.assignment", r#"(?i)\b([a-z0-9_]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key))\b["']?\s*[:=]\s*["']?([^\s"'#,;]{6,})"#, "Hard-coded credential", 2, Severity::High, Confidence::Medium),
+        r("secret.assignment", r#"(?i)\b([a-z0-9_]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[a-z0-9_]*)\b["']?\s*[:=]\s*["']?([^\s"'#,;]{6,})"#, "Hard-coded credential", 2, Severity::High, Confidence::Medium),
     ]
 });
 
@@ -227,7 +227,7 @@ pub fn scan_secrets(f: &SourceFile, text: &str, line_base: u32) -> Vec<Finding> 
             let lower = v.to_ascii_lowercase();
             if r.id == "secret.assignment" {
                 let key = c.get(1).map(|m| m.as_str().to_ascii_lowercase()).unwrap_or_default();
-                if PLACEHOLDERS.iter().any(|p| lower.contains(p)) || v.chars().all(|ch| ch == '*' || ch == 'x' || ch == 'X') || key.ends_with("_file") || key.ends_with("_path") || key.ends_with("_env") || v.starts_with('$') || v.ends_with('(') || v.contains("()") || (!v.chars().any(|c| c.is_ascii_digit()) && v.len() < 10) {
+                if PLACEHOLDERS.iter().any(|p| lower.contains(p)) || v.chars().all(|ch| ch == '*' || ch == 'x' || ch == 'X') || ["_file", "_path", "_env", "_header", "_name", "_length", "_len", "_hash", "_url", "_id", "_field", "_type", "_policy", "_expiry", "_ttl"].iter().any(|s| key.ends_with(s)) || v.starts_with('$') || v.ends_with('(') || v.contains("()") || (!v.chars().any(|c| c.is_ascii_digit()) && v.len() < 10) {
                     continue;
                 }
                 if matches!(f.kind, FileKind::Code(_)) && !line.contains('"') && !line.contains('\'') {

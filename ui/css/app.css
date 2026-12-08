@@ -262,3 +262,4 @@ body.dragging::after{content:attr(data-drop-label);position:fixed;inset:12px;bor
 [data-tip]:hover::after{content:attr(data-tip);position:absolute;inset-inline-start:calc(100% + 8px);top:50%;transform:translateY(-50%);background:var(--bg-3);color:var(--text-0);border:1px solid var(--line-strong);padding:4px 8px;border-radius:4px;font-size:var(--fs-xs);white-space:nowrap;z-index:50;pointer-events:none;box-shadow:var(--shadow)}
 .tip-top[data-tip]:hover::after{inset-inline-start:50%;top:auto;bottom:calc(100% + 6px);transform:translateX(-50%)}
 svg.i.up{transform:rotate(180deg)}
+svg.i.hero-mark{width:56px;height:56px;stroke-width:1.4;color:var(--accent)}.rail svg.i.brand{width:30px;height:30px;color:var(--accent)}
