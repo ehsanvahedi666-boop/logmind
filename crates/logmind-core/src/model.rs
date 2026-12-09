@@ -86,8 +86,6 @@ pub enum Source {
     Rule,
     /// Correlation / root cause engine.
     Correlation,
-    /// AI generated hypothesis. Never `Confidence::Verified`.
-    Ai,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +121,16 @@ pub struct FixProposal {
     pub description: String,
     pub edits: Vec<TextEdit>,
     pub side_effects: String,
+    /// Encoding to write the patched file in. `None` keeps the file's original encoding (and BOM);
+    /// `Some("UTF-8")` converts it (used by encoding repairs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_encoding: Option<String>,
+}
+
+impl FixProposal {
+    pub fn new(description: impl Into<String>, edits: Vec<TextEdit>, side_effects: impl Into<String>) -> Self {
+        FixProposal { description: description.into(), edits, side_effects: side_effects.into(), output_encoding: None }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -146,6 +154,9 @@ pub struct Finding {
     pub root_cause: String,
     pub impact: String,
     pub recommended_fix: String,
+    /// Ordered, concrete remediation procedure (what an expert would do, step by step).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fix_steps: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<FixProposal>,
     pub verification_method: String,
@@ -185,6 +196,7 @@ impl Finding {
             root_cause: String::new(),
             impact: String::new(),
             recommended_fix: String::new(),
+            fix_steps: vec![],
             fix: None,
             verification_method: "Re-run the analyzer on the file; the finding must no longer be reported.".into(),
             verification_status: if confidence == Confidence::Verified { VerificationStatus::Verified } else { VerificationStatus::NotVerified },
@@ -210,6 +222,10 @@ impl Finding {
         self
     }
 
+    pub fn cat(mut self, c: Category) -> Self {
+        self.category = c;
+        self
+    }
     pub fn end(mut self, line: u32, col: u32) -> Self {
         self.end_line = line.max(self.line);
         self.end_column = col;
@@ -230,6 +246,10 @@ impl Finding {
     }
     pub fn recommend(mut self, s: impl Into<String>) -> Self {
         self.recommended_fix = s.into();
+        self
+    }
+    pub fn steps<I: IntoIterator<Item = S>, S: Into<String>>(mut self, steps: I) -> Self {
+        self.fix_steps = steps.into_iter().map(Into::into).collect();
         self
     }
     pub fn evidence(mut self, e: Evidence) -> Self {

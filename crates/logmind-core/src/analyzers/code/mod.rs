@@ -118,7 +118,7 @@ fn collect_errors(n: Node, f: &SourceFile, lang: Lang, out: &mut Vec<Finding>) {
             .evidence(Evidence::at("parser", format!("tree-sitter-{} reported MISSING {}", lang.name().to_lowercase(), what), &f.path, l));
         if what.len() == 1 && ":;)]}".contains(what) {
             let at = n.start_byte();
-            fd = fd.fix(FixProposal { description: format!("Insert `{}`", what), edits: vec![TextEdit { start: at, end: at, replacement: what.to_string() }], side_effects: "The parser's recovery point is used as the insertion position; review that this matches your intent.".into() });
+            fd = fd.fix(FixProposal { description: format!("Insert `{}`", what), edits: vec![TextEdit { start: at, end: at, replacement: what.to_string() }], side_effects: "The parser's recovery point is used as the insertion position; review that this matches your intent.".into(), output_encoding: None });
         }
         out.push(with_ctx(fd.with_id(), f));
         return;

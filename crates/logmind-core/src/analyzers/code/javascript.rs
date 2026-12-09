@@ -53,7 +53,7 @@ impl Analyzer for JsAnalyzer {
                                     Finding::new("js.loose_equality", "javascript", Category::Reliability, Severity::Low, Confidence::Verified, format!("Loose equality `{}`", op.kind()), &f.path, ln, c)
                                         .explain("`==`/`!=` apply type coercion (`'0' == 0`, `'' == 0`, `[] == false` are all true), a frequent source of subtle bugs.")
                                         .recommend(format!("Use `{}`.", rep))
-                                        .fix(FixProposal { description: format!("Replace `{}` with `{}`", op.kind(), rep), edits: vec![TextEdit { start: op.start_byte(), end: op.end_byte(), replacement: rep.clone() }], side_effects: "Comparisons that relied on coercion (e.g. string vs number) will now be false.".into() }),
+                                        .fix(FixProposal { description: format!("Replace `{}` with `{}`", op.kind(), rep), edits: vec![TextEdit { start: op.start_byte(), end: op.end_byte(), replacement: rep.clone() }], side_effects: "Comparisons that relied on coercion (e.g. string vs number) will now be false.".into(), output_encoding: None }),
                                     f,
                                 ));
                             }
@@ -65,7 +65,7 @@ impl Analyzer for JsAnalyzer {
                     let (s, e) = f.line_range(l);
                     let whole_line = f.line(l).trim().trim_end_matches(';') == "debugger";
                     let edit = if whole_line { TextEdit { start: s, end: e, replacement: String::new() } } else { TextEdit { start: n.start_byte(), end: n.end_byte(), replacement: String::new() } };
-                    out.push(with_ctx(Finding::new("js.debugger", "javascript", Category::Reliability, Severity::Medium, Confidence::Verified, "`debugger` statement left in code", &f.path, l, c).explain("Pauses execution whenever developer tools are open; it should never ship.").recommend("Remove the statement.").fix(FixProposal { description: "Remove the debugger statement".into(), edits: vec![edit], side_effects: "None.".into() }), f));
+                    out.push(with_ctx(Finding::new("js.debugger", "javascript", Category::Reliability, Severity::Medium, Confidence::Verified, "`debugger` statement left in code", &f.path, l, c).explain("Pauses execution whenever developer tools are open; it should never ship.").recommend("Remove the statement.").fix(FixProposal { description: "Remove the debugger statement".into(), edits: vec![edit], side_effects: "None.".into(), output_encoding: None }), f));
                 }
                 "object" => {
                     let mut seen: HashMap<String, u32> = HashMap::new();

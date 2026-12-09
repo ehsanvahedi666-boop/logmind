@@ -235,7 +235,7 @@ fn runtime_vs_manifests(result: &AnalysisResult, files: &[SourceFile]) -> Vec<Fi
                         .impact("Startup failure or components configured with empty values.")
                         .recommend(format!("Add {}=<value> to {} (do not commit real secrets).", key, base_name(&e.path)))
                         .evidence(Evidence::at("explains", lf.id.clone(), &lf.file, lf.line))
-                        .fix(FixProposal { description: format!("Append a {} placeholder entry", key), edits: vec![TextEdit { start: at, end: at, replacement: format!("{}{}=\n", if e.text.ends_with('\n') || e.text.is_empty() { "" } else { "\n" }, key) }], side_effects: "Adds an empty value: you must fill in the real value; an empty value may still fail validation.".into() });
+                        .fix(FixProposal { description: format!("Append a {} placeholder entry", key), edits: vec![TextEdit { start: at, end: at, replacement: format!("{}{}=\n", if e.text.ends_with('\n') || e.text.is_empty() { "" } else { "\n" }, key) }], side_effects: "Adds an empty value: you must fill in the real value; an empty value may still fail validation.".into(), output_encoding: None });
                     fd.source = Source::Correlation;
                     out.push(fd);
                 }

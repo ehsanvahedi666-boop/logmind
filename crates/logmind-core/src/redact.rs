@@ -1,4 +1,4 @@
-//! Redaction of secrets in any text that leaves the analysis engine (UI context, reports, AI).
+//! Redaction of secrets in any text that leaves the analysis engine (UI context and reports).
 
 /// Mask a secret value: keep at most the first 3 characters and the length.
 pub fn mask(v: &str) -> String {

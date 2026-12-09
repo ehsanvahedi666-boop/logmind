@@ -116,7 +116,7 @@ pub fn text(r: &AnalysisResult, o: &ReportOptions) -> String {
     }
     s.push_str("\nFINDINGS\n");
     for f in &r.findings {
-        s.push_str(&format!("\n[{}] {} {} — {}\n  Location:   {}:{}:{}\n  Rule:       {} ({})\n  Confidence: {}   Role: {}   Verification: {}\n", f.id, f.severity.as_str().to_uppercase(), if f.source == Source::Ai { "(AI hypothesis)" } else { "" }, f.title, f.file, f.line, f.column, f.rule_id, f.analyzer, conf(f.confidence), role(f.role), vstatus(f.verification_status)));
+        s.push_str(&format!("\n[{}] {} — {}\n  Location:   {}:{}:{}\n  Rule:       {} ({})\n  Confidence: {}   Role: {}   Verification: {}\n", f.id, f.severity.as_str().to_uppercase(), f.title, f.file, f.line, f.column, f.rule_id, f.analyzer, conf(f.confidence), role(f.role), vstatus(f.verification_status)));
         for (k, v) in [("Explanation", &f.explanation), ("Cause", &f.direct_cause), ("Root cause", &f.root_cause), ("Impact", &f.impact), ("Fix", &f.recommended_fix)] {
             if !v.is_empty() {
                 s.push_str(&format!("  {:<11} {}\n", format!("{}:", k), v));
@@ -179,7 +179,7 @@ table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid
         h.push_str("<p>No findings.</p>");
     }
     for f in &r.findings {
-        h.push_str(&format!("<div class=\"f {}\"><h3><span class=sev>{}</span>{}{}<span class=tag>{}</span><span class=tag>confidence {}</span></h3>", f.severity.as_str(), f.severity.as_str(), esc(&f.title), if f.source == Source::Ai { " <span class=tag>AI hypothesis</span>" } else { "" }, role(f.role), conf(f.confidence)));
+        h.push_str(&format!("<div class=\"f {}\"><h3><span class=sev>{}</span>{}<span class=tag>{}</span><span class=tag>confidence {}</span></h3>", f.severity.as_str(), f.severity.as_str(), esc(&f.title), role(f.role), conf(f.confidence)));
         h.push_str(&format!("<dl><dt>Location</dt><dd><code>{}:{}:{}</code></dd><dt>Finding ID</dt><dd><code>{}</code> · rule <code>{}</code></dd>", esc(&f.file), f.line, f.column, esc(&f.id), esc(&f.rule_id)));
         for (k, v) in [("Explanation", &f.explanation), ("Direct cause", &f.direct_cause), ("Root cause", &f.root_cause), ("Impact", &f.impact), ("Recommended fix", &f.recommended_fix), ("Verification", &f.verification_method)] {
             if !v.is_empty() {

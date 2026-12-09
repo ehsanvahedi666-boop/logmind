@@ -1,7 +1,6 @@
 //! Versioned JSON API (`v1.*`) shared by the Tauri shell and the development bridge.
 //! Every method validates typed parameters; unknown methods and fields are rejected.
 
-use crate::ai::{self, AiSettings, ConsentGate};
 use crate::detect::FileKind;
 use crate::engine::{Engine, Progress};
 use crate::input::SourceFile;
@@ -29,12 +28,11 @@ pub struct AppSettings {
     pub retention_days: i64,
     pub analysis_threads: usize,
     pub first_run_done: bool,
-    pub ai: AiSettings,
 }
 
 impl Default for AppSettings {
     fn default() -> Self {
-        AppSettings { theme: "dark".into(), language: "en".into(), store_code_context: true, retention_days: 0, analysis_threads: crate::engine::default_threads(), first_run_done: false, ai: AiSettings::default() }
+        AppSettings { theme: "dark".into(), language: "en".into(), store_code_context: true, retention_days: 0, analysis_threads: crate::engine::default_threads(), first_run_done: false }
     }
 }
 
@@ -49,7 +47,6 @@ pub struct Service {
     jobs: Arc<Mutex<HashMap<String, Job>>>,
     cache: Arc<Mutex<VecDeque<(AnalysisResult, Vec<SourceFile>)>>>,
     previews: Mutex<HashMap<(String, String), FixPreview>>,
-    consent: ConsentGate,
     settings: Mutex<AppSettings>,
 }
 
@@ -125,26 +122,6 @@ struct ReportReq {
     #[serde(default)]
     path: Option<String>,
 }
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AiPreviewReq {
-    analysis_id: String,
-    #[serde(default)]
-    finding_id: Option<String>,
-    question: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Token {
-    token: String,
-}
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct KeyReq {
-    provider: String,
-    #[serde(default)]
-    key: Option<String>,
-}
 
 impl Service {
     pub fn new(data_dir: &Path) -> Result<Service> {
@@ -154,7 +131,7 @@ impl Service {
     pub fn with_store(store: Store) -> Result<Service> {
         let settings: AppSettings = store.setting("app")?.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
         let _ = store.apply_retention(settings.retention_days);
-        Ok(Service { engine: Arc::new(Engine::new(settings.analysis_threads)), store: Arc::new(store), jobs: Default::default(), cache: Default::default(), previews: Default::default(), consent: ConsentGate::default(), settings: Mutex::new(settings) })
+        Ok(Service { engine: Arc::new(Engine::new(settings.analysis_threads)), store: Arc::new(store), jobs: Default::default(), cache: Default::default(), previews: Default::default(), settings: Mutex::new(settings) })
     }
 
     /// Single entry point. Returns `{ok:true,data}` or `{ok:false,error:{code,message}}`.
@@ -325,7 +302,6 @@ impl Service {
             "v1.settings_get" => serde_json::to_value(&*self.settings.lock().unwrap())?,
             "v1.settings_set" => {
                 let s: AppSettings = p(params)?;
-                s.ai.validate()?;
                 if !(0..=3650).contains(&s.retention_days) || !(1..=16).contains(&s.analysis_threads) {
                     bail!("settings out of range");
                 }
@@ -336,44 +312,6 @@ impl Service {
                 let removed = self.store.apply_retention(s.retention_days)?;
                 *self.settings.lock().unwrap() = s;
                 json!({"saved": true, "retention_removed": removed})
-            }
-            "v1.ai_status" => {
-                let s = self.settings.lock().unwrap().ai.clone();
-                json!({"provider": s.provider, "remote": s.is_remote(), "consent_remote": s.consent_remote, "model": s.effective_model(), "base_url": s.effective_base_url(), "has_key": s.provider != "offline" && ai::get_key(&s.provider).is_some()})
-            }
-            "v1.ai_preview" => {
-                let a: AiPreviewReq = p(params)?;
-                let r = self.analysis(&a.analysis_id)?;
-                let f = match &a.finding_id {
-                    Some(id) => Some(r.finding(id).cloned().ok_or_else(|| anyhow!("unknown finding"))?),
-                    None => None,
-                };
-                let s = self.settings.lock().unwrap().ai.clone();
-                if s.provider == "offline" {
-                    json!({"mode": "offline", "text": ai::OfflineExplainer::explain(&r, f.as_ref()), "label": "Deterministic explanation — no AI model used"})
-                } else {
-                    let excerpt = f.as_ref().and_then(|f| self.source(&r.id, &f.file).ok().map(|(_, sf)| sf.context(f.line, 20)));
-                    let payload = ai::build_prompt(&r, f.as_ref(), excerpt.as_deref(), &a.question);
-                    let token = self.consent.issue(payload.clone(), &s);
-                    json!({"mode": "preview", "payload": payload, "token": token, "destination": s.effective_base_url(), "provider": s.provider, "model": s.effective_model(), "remote": s.is_remote(), "consent_remote": s.consent_remote, "bytes": payload.len()})
-                }
-            }
-            "v1.ai_ask" => {
-                let a: Token = p(params)?;
-                let s = self.settings.lock().unwrap().ai.clone();
-                let payload = self.consent.take(&a.token, &s)?;
-                let key = ai::get_key(&s.provider);
-                serde_json::to_value(ai::ask(&s, &payload, key.as_deref())?)?
-            }
-            "v1.ai_set_key" => {
-                let a: KeyReq = p(params)?;
-                ai::set_key(&provider_id(&a.provider)?, a.key.as_deref().unwrap_or(""))?;
-                json!(true)
-            }
-            "v1.ai_clear_key" => {
-                let a: KeyReq = p(params)?;
-                ai::clear_key(&provider_id(&a.provider)?)?;
-                json!(true)
             }
             "v1.system_info" => self.system_info(),
             "v1.support_matrix" => support_matrix(),
@@ -494,7 +432,7 @@ impl Service {
         }
         let (_, file) = self.source(&a.analysis_id, &pv.file)?;
         let abs = file.abs_path.clone().ok_or_else(|| anyhow!("pasted input has no file on disk — copy or save the patched text instead"))?;
-        let applied = remediation::apply_to_disk(&abs, &a.expected_sha256, &pv.patched_text, &self.store.backups_dir(), &pv.file)?;
+        let applied = remediation::apply_to_disk(&abs, &a.expected_sha256, &pv.patched_bytes, &self.store.backups_dir(), &pv.file)?;
         self.store.add_fix(&FixRecord { id: applied.fix_id.clone(), analysis_id: a.analysis_id.clone(), finding_id: a.finding_id.clone(), file: pv.file.clone(), abs_path: Some(abs.to_string_lossy().into_owned()), backup_path: Some(applied.backup_path.clone()), original_sha256: applied.original_sha256.clone(), new_sha256: applied.new_sha256.clone(), status: "applied".into(), created_at: now_unix() })?;
         self.reload_file(&a.analysis_id, &pv.file);
         // Post-apply verification on the content actually written to disk.
@@ -515,20 +453,12 @@ impl Service {
             "analysis_threads": self.settings.lock().unwrap().analysis_threads,
             "data_dir": self.store.dir.to_string_lossy(), "db_bytes": self.store.db_size(),
             "process_rss_bytes": rss,
-            "network": "No outbound connections are made unless a remote AI provider is configured, consented to, and each request is confirmed.",
+            "network": "None. LogMind contains no network client: analysis, reports and history never leave this computer.",
             "telemetry": "none",
             "languages": crate::detect::Lang::all().iter().map(|l| l.name()).collect::<Vec<_>>(),
             "analyzers": crate::analyzers::registry().iter().map(|a| a.id()).collect::<Vec<_>>(),
             "signatures": crate::knowledge::SIGNATURES.len(),
         })
-    }
-}
-
-fn provider_id(p: &str) -> Result<String> {
-    if ["ollama", "openai_compatible", "anthropic"].contains(&p) {
-        Ok(p.to_string())
-    } else {
-        bail!("unknown provider")
     }
 }
 
@@ -617,9 +547,6 @@ mod tests {
             assert_eq!(s.call("v1.report_render", json!({"id": aid, "format": fmt}))["ok"], true);
         }
         assert_eq!(s.call("v1.report_save", json!({"id": aid, "format": "html", "path": proj.join("c.json").to_string_lossy()}))["ok"], false);
-        // Offline AI works without network.
-        let ai = s.call("v1.ai_preview", json!({"analysis_id": aid, "finding_id": fid, "question": "why"}));
-        assert_eq!(ai["data"]["mode"], "offline");
         // History
         assert_eq!(s.call("v1.history_list", json!({}))["data"].as_array().unwrap().len(), 1);
         assert_eq!(s.call("v1.history_purge", json!({"confirm": "no"}))["ok"], false);

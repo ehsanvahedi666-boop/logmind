@@ -27,41 +27,115 @@ impl Analyzer for JsonAnalyzer {
             out.push(syntax("json.empty", "json", "Empty JSON document".into(), f, 1, 1).explain("The file contains no JSON value. A JSON document must contain exactly one value (object, array, string, number, boolean or null).").impact("Any consumer calling a JSON parser on this file will fail.").recommend("Add a value such as {} or remove the file."));
             return out;
         }
-        let jsonc = f.path.ends_with(".jsonc") || f.path.ends_with("tsconfig.json") || f.path.contains(".vscode/");
-        let text = if jsonc { strip_json_comments(&f.text) } else { f.text.clone() };
-        match serde_json::from_str::<serde_json::Value>(&text) {
+        use super::json_doctor::{self, Dialect};
+        let dialect = json_doctor::dialect_for(&f.path);
+        let lenient = dialect != Dialect::Strict;
+        let text = if lenient { strip_json_comments(&f.text) } else { f.text.clone() };
+        let strict = serde_json::from_str::<serde_json::Value>(&text);
+        if let Err(e) = &strict {
+            if e.to_string().contains("recursion limit") {
+                let (line, col) = (e.line() as u32, e.column() as u32);
+                out.push(syntax("json.too_deep", "json", "JSON nesting is too deep (> 128 levels)".into(), f, line, col)
+                    .cat(Category::Security)
+                    .explain("Extremely deep nesting is rejected to prevent stack exhaustion; it is typical of malformed or hostile input.")
+                    .impact("Parsers with recursion limits (serde_json, System.Text.Json default 64, Python's json at ~1000) reject or crash on the document.")
+                    .recommend("Flatten the structure; if the file comes from an untrusted source, treat it as hostile."));
+                return out;
+            }
+        }
+        let dx = json_doctor::diagnose(&f.text);
+        let mut diags = dx.diags;
+        if !dx.comments.is_empty() && !lenient {
+            let (cs, ce) = dx.comments[0];
+            let edits: Vec<TextEdit> = dx.comments.iter().map(|&(s, e)| {
+                // Remove the whole line when the comment is the only thing on it.
+                let ls = f.text[..s].rfind('\n').map(|x| x + 1).unwrap_or(0);
+                let le = f.text[e..].find('\n').map(|x| e + x + 1).unwrap_or(f.text.len());
+                if f.text[ls..s].trim().is_empty() && f.text[e..le].trim().is_empty() { TextEdit { start: ls, end: le, replacement: String::new() } } else { TextEdit { start: s, end: e, replacement: String::new() } }
+            }).collect();
+            let mut d = json_doctor_diag("json.comment", format!("Comments are not allowed in JSON ({} comment(s))", dx.comments.len()), cs, ce);
+            d.explanation = "Standard JSON has no comment syntax. // and /* */ comments are accepted only by JSONC consumers (VS Code settings, tsconfig, .NET appsettings). npm, Python's json, Node's JSON.parse, PowerShell 5.1 ConvertFrom-Json and most web APIs reject the file.".into();
+            d.cause = "Comments were added to document the configuration, or the file was copied from a JSONC file.".into();
+            d.fix_text = "Remove the comments, or keep them by renaming the file to .jsonc if (and only if) its consumer supports JSONC.".into();
+            d.steps = vec!["Check which program reads this file and whether it supports comments.".into(), "If it does not, apply the fix to remove the comments (move important notes to a README).".into(), "If it does (e.g. a VS Code or .NET file under a non-standard name), keep them and rename the file to .jsonc.".into()];
+            d.fix_description = "Remove all comments".into();
+            d.edits = edits;
+            d.side_effects = "The comment text is deleted. Copy it elsewhere first if it documents important settings.".into();
+            diags.push(d);
+            diags.sort_by_key(|d| d.start);
+        }
+        for d in diags.iter_mut() {
+            if lenient && d.rule == "json.trailing_comma" {
+                d.tolerated = true;
+                d.explanation = format!("{} This file's consumer ({}) tolerates trailing commas, but other tools that read the same file (formatters, linters, deployment scripts, other languages) may not.", d.explanation, if dialect == Dialect::DotNet { ".NET configuration" } else { "a JSONC reader" });
+            }
+        }
+        let fatal: Vec<&json_doctor::Diag> = diags.iter().filter(|d| !d.tolerated && d.rule != "json.windows_path_escape_trap").collect();
+        // The diagnosis closest before serde's error position is the one the parser actually hit.
+        let err_off = strict.as_ref().err().map(|e| f.offset(e.line() as u32, e.column() as u32));
+        let verified_start = err_off.and_then(|eo| fatal.iter().filter(|d| d.start <= eo).map(|d| d.start).max());
+        let matched = verified_start.is_some();
+        for d in &diags {
+            let (l, c) = f.pos(d.start);
+            let (el, ec) = f.pos(d.end);
+            let verified = Some(d.start) == verified_start && !d.tolerated && d.rule != "json.windows_path_escape_trap";
+            let (sev, conf, cat) = if d.tolerated {
+                (Severity::Low, Confidence::Verified, Category::Style)
+            } else if d.rule == "json.windows_path_escape_trap" {
+                (Severity::High, Confidence::High, Category::Configuration)
+            } else if strict.is_ok() && !lenient {
+                (Severity::Medium, Confidence::High, Category::Syntax)
+            } else {
+                (Severity::High, if verified { Confidence::Verified } else { Confidence::High }, Category::Syntax)
+            };
+            let mut fd = Finding::new(d.rule, "json", cat, sev, conf, d.title.clone(), &f.path, l, c)
+                .end(el, ec)
+                .explain(d.explanation.clone())
+                .cause(d.cause.clone(), if d.rule.starts_with("json.windows_path") { "Backslash is the escape character in JSON." } else { "The document does not follow the JSON grammar (RFC 8259)." })
+                .impact(if d.tolerated { "Works with the primary consumer; breaks tools that read the file as strict JSON." } else if d.rule == "json.windows_path_escape_trap" { "The program reads a different path than the one written and fails with \"file not found\" or writes to the wrong place." } else { "Any program loading this file fails at startup or silently falls back to defaults." })
+                .recommend(d.fix_text.clone())
+                .steps(d.steps.clone());
+            if !d.edits.is_empty() {
+                fd = fd.fix(FixProposal::new(d.fix_description.clone(), d.edits.clone(), d.side_effects.clone()));
+            }
+            if !verified && !d.tolerated && d.rule != "json.windows_path_escape_trap" && strict.is_err() {
+                fd = fd.evidence(Evidence::new("tolerant_scan", "Found by LogMind's error-tolerant scan after the parser's first error; confirm after fixing earlier problems."));
+            }
+            out.push(with_ctx(fd.with_id(), f));
+        }
+        match &strict {
             Ok(_) => out.extend(json_duplicate_keys(f, &text)),
-            Err(e) => {
+            Err(e) if !matched || fatal.is_empty() => {
                 let (line, col) = (e.line() as u32, e.column() as u32);
                 let msg = e.to_string();
-                let mut fd = syntax("json.parse", "json", format!("Invalid JSON: {}", strip_pos(&msg)), f, line, col)
-                    .evidence(Evidence::at("parser", msg.clone(), &f.path, line))
-                    .explain("The JSON parser stopped at this position. Everything after it was not read, so later errors may be hidden until this one is fixed.")
-                    .cause(strip_pos(&msg), "The document does not follow the JSON grammar (RFC 8259).")
-                    .impact("Applications loading this file will fail at startup or fall back to defaults.")
-                    .recommend("Correct the syntax at the indicated position.");
-                if msg.contains("trailing comma") {
-                    let at = f.offset(line, col);
-                    if let Some(comma) = f.text[..at.min(f.text.len())].rfind(|c: char| !c.is_whitespace()).filter(|&i| f.text.as_bytes()[i] == b',') {
-                        fd.rule_id = "json.trailing_comma".into();
-                        fd.title = "Trailing comma in JSON".into();
-                        fd.explanation = "JSON does not allow a comma after the last element of an object or array (unlike JavaScript).".into();
-                        fd.recommended_fix = "Remove the trailing comma.".into();
-                        fd = fd.fix(FixProposal { description: "Remove the trailing comma".into(), edits: vec![TextEdit { start: comma, end: comma + 1, replacement: String::new() }], side_effects: "None. The parsed value is identical to what a lenient parser would produce.".into() }).with_id();
-                    }
+                if !(lenient && fatal.is_empty() && !diags.is_empty()) {
+                    out.push(syntax("json.parse", "json", format!("Invalid JSON: {}", strip_pos(&msg)), f, line, col)
+                        .evidence(Evidence::at("parser", msg.clone(), &f.path, line))
+                        .explain("The JSON parser stopped at this position. Everything after it was not read, so later errors may be hidden until this one is fixed.")
+                        .cause(strip_pos(&msg), "The document does not follow the JSON grammar (RFC 8259).")
+                        .impact("Applications loading this file will fail at startup or fall back to defaults.")
+                        .recommend("Correct the syntax at the indicated position.")
+                        .steps(["Open the file at the indicated line and column.", "Look at the character just before the position: a missing comma, quote or bracket there is the usual cause.", "Re-run LogMind after each change; later errors only become visible once earlier ones are fixed."]));
                 }
-                if msg.contains("recursion limit") {
-                    fd.rule_id = "json.too_deep".into();
-                    fd.title = "JSON nesting is too deep (> 128 levels)".into();
-                    fd.category = Category::Security;
-                    fd.explanation = "Extremely deep nesting is rejected to prevent stack exhaustion; it is typical of malformed or hostile input.".into();
-                    fd = fd.with_id();
-                }
-                out.push(fd);
             }
+            Err(_) => {}
+        }
+        let fixable: Vec<&json_doctor::Diag> = diags.iter().filter(|d| !d.edits.is_empty() && !d.tolerated).collect();
+        if fixable.len() >= 2 {
+            let owned: Vec<json_doctor::Diag> = fixable.iter().map(|d| (*d).clone()).collect();
+            let edits = json_doctor::combined_edits(&owned);
+            out.push(Finding::new("json.repair_all", "json", Category::Syntax, Severity::Info, Confidence::High, format!("Repair all {} fixable JSON problems at once", fixable.len()), &f.path, 1, 1)
+                .explain("Combines every proposed JSON repair in this file into one change. Review the diff: the pre-apply verification re-parses the result and shows whether the document becomes valid.")
+                .recommend("Review and apply the combined repair, or fix the problems one by one.")
+                .steps(["Open the fix review and read the whole diff.", "Apply it only if every change matches what the file is meant to contain.", "Re-run the program that reads this file."])
+                .fix(FixProposal::new(format!("Apply {} repairs", fixable.len()), edits, "Every individual side effect listed on the separate findings applies.")));
         }
         out
     }
+}
+
+fn json_doctor_diag(rule: &'static str, title: String, s: usize, e: usize) -> super::json_doctor::Diag {
+    super::json_doctor::Diag { rule, title, start: s, end: e, explanation: String::new(), cause: String::new(), fix_text: String::new(), steps: vec![], edits: vec![], fix_description: String::new(), side_effects: String::new(), tolerated: false }
 }
 
 fn strip_pos(msg: &str) -> String {
@@ -71,7 +145,7 @@ fn strip_pos(msg: &str) -> String {
     }
 }
 
-fn strip_json_comments(s: &str) -> String {
+pub(crate) fn strip_json_comments(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let (mut i, mut in_str) = (0, false);
@@ -210,7 +284,7 @@ impl Analyzer for YamlAnalyzer {
                     .cause("Indentation contains tabs.", "Editor configured to insert tabs.")
                     .impact("The YAML file cannot be loaded.")
                     .recommend("Replace each tab in indentation with spaces (2 per tab).")
-                    .fix(FixProposal { description: "Replace indentation tabs with two spaces each".into(), edits: tab_edits, side_effects: "If tabs were rendered as a different width in your editor, nesting levels may need review.".into() }),
+                    .fix(FixProposal { description: "Replace indentation tabs with two spaces each".into(), edits: tab_edits, side_effects: "If tabs were rendered as a different width in your editor, nesting levels may need review.".into(), output_encoding: None }),
             );
         }
         match yaml_rust2::YamlLoader::load_from_str(&f.text) {
@@ -485,7 +559,7 @@ impl Analyzer for CsvAnalyzer {
         "csv"
     }
     fn supports(&self, f: &SourceFile) -> bool {
-        f.kind == FileKind::Csv
+        f.kind == FileKind::Csv && super::eventlog::detect_format(f).is_none()
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
         let delim = if f.path.ends_with(".tsv") { b'\t' } else { sniff_delim(f.line(1)) };
@@ -579,7 +653,7 @@ impl Analyzer for EnvAnalyzer {
                     Finding::new("env.space_around_equals", "env", Category::Configuration, Severity::Low, Confidence::Verified, format!("Whitespace around '=' for {}", key), &f.path, l, col)
                         .explain("Shells (`source .env`) and several dotenv loaders treat `KEY = value` as a command or a key containing a space.")
                         .recommend("Remove the whitespace around '='.")
-                        .fix(FixProposal { description: "Remove whitespace around '='".into(), edits: vec![TextEdit { start, end: start + line_text.len(), replacement: fixed }], side_effects: "None for dotenv loaders that already trimmed the key.".into() }),
+                        .fix(FixProposal { description: "Remove whitespace around '='".into(), edits: vec![TextEdit { start, end: start + line_text.len(), replacement: fixed }], side_effects: "None for dotenv loaders that already trimmed the key.".into(), output_encoding: None }),
                     f,
                 ));
             }

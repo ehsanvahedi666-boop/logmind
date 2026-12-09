@@ -2,6 +2,8 @@
 
 pub mod code;
 pub mod document;
+pub mod eventlog;
+pub mod json_doctor;
 pub mod log;
 pub mod manifest;
 pub mod security;
@@ -36,6 +38,7 @@ pub fn registry() -> Vec<Box<dyn Analyzer>> {
         Box::new(code::javascript::JsAnalyzer),
         Box::new(security::SecurityAnalyzer),
         Box::new(security::SecretAnalyzer),
+        Box::new(eventlog::EventLogAnalyzer),
         Box::new(log::LogAnalyzer),
         Box::new(document::DocumentAnalyzer),
     ]

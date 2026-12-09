@@ -133,7 +133,7 @@ impl Analyzer for PythonAnalyzer {
                     fd = fd.evidence(Evidence::at("also_used", format!("also used on line {}", ul), &f.path, ul));
                 }
                 if let Some(s) = suggestion {
-                    fd = fd.fix(FixProposal { description: format!("Rename `{}` to `{}` ({} occurrence(s))", name, s, uses.len()), edits: uses.iter().map(|u| TextEdit { start: u.start_byte(), end: u.end_byte(), replacement: s.clone() }).collect(), side_effects: "Behaviour changes only if the intended name differs from the suggestion.".into() });
+                    fd = fd.fix(FixProposal { description: format!("Rename `{}` to `{}` ({} occurrence(s))", name, s, uses.len()), edits: uses.iter().map(|u| TextEdit { start: u.start_byte(), end: u.end_byte(), replacement: s.clone() }).collect(), side_effects: "Behaviour changes only if the intended name differs from the suggestion.".into(), output_encoding: None });
                 }
                 out.push(with_ctx(fd.with_id(), f));
             }
@@ -158,7 +158,7 @@ impl Analyzer for PythonAnalyzer {
                 let names_in_stmt = { let mut cc = stmt.walk(); stmt.children_by_field_name("name", &mut cc).count() };
                 if names_in_stmt == 1 && stmt.start_position().row == stmt.end_position().row {
                     let (s, e) = f.line_range(l);
-                    fd = fd.fix(FixProposal { description: "Delete the import line".into(), edits: vec![TextEdit { start: s, end: e, replacement: String::new() }], side_effects: "If the module is imported for its side effects (registration, monkey-patching), removing it changes behaviour.".into() });
+                    fd = fd.fix(FixProposal { description: "Delete the import line".into(), edits: vec![TextEdit { start: s, end: e, replacement: String::new() }], side_effects: "If the module is imported for its side effects (registration, monkey-patching), removing it changes behaviour.".into(), output_encoding: None });
                 }
                 out.push(with_ctx(fd, f));
             }
@@ -246,7 +246,7 @@ fn check_bare_except(n: Node, f: &SourceFile, out: &mut Vec<Finding>) {
                 .cause("No exception type specified.", "Overly broad error handling.")
                 .impact("Real errors are swallowed; root causes disappear from logs.")
                 .recommend("Catch the specific exception, or at least `except Exception:`.")
-                .fix(FixProposal { description: "Change to `except Exception:`".into(), edits: vec![TextEdit { start: at, end: at, replacement: " Exception".into() }], side_effects: "KeyboardInterrupt and SystemExit will now propagate (usually the desired behaviour).".into() }),
+                .fix(FixProposal { description: "Change to `except Exception:`".into(), edits: vec![TextEdit { start: at, end: at, replacement: " Exception".into() }], side_effects: "KeyboardInterrupt and SystemExit will now propagate (usually the desired behaviour).".into(), output_encoding: None }),
             f,
         ));
     }
@@ -282,7 +282,7 @@ fn check_none_compare(n: Node, f: &SourceFile, out: &mut Vec<Finding>) {
                 Finding::new("py.none_equality", "python", Category::Style, Severity::Low, Confidence::Verified, format!("Comparison to None with `{}`", k.kind()), &f.path, l, col)
                     .explain("`== None` calls `__eq__`, which classes (e.g. NumPy arrays, ORMs) may override. PEP 8 requires identity comparison.")
                     .recommend(format!("Use `{}`.", rep))
-                    .fix(FixProposal { description: format!("Replace `{}` with `{}`", k.kind(), rep), edits: vec![TextEdit { start: k.start_byte(), end: k.end_byte(), replacement: rep.into() }], side_effects: "Differs only for objects with a custom __eq__ that equals None.".into() }),
+                    .fix(FixProposal { description: format!("Replace `{}` with `{}`", k.kind(), rep), edits: vec![TextEdit { start: k.start_byte(), end: k.end_byte(), replacement: rep.into() }], side_effects: "Differs only for objects with a custom __eq__ that equals None.".into(), output_encoding: None }),
                 f,
             ));
         }

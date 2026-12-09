@@ -4,6 +4,7 @@
 use super::Analyzer;
 use crate::detect::FileKind;
 use crate::input::SourceFile;
+use crate::wincodes;
 use crate::knowledge::{self, Signature};
 use crate::model::*;
 use crate::redact;
@@ -128,7 +129,11 @@ impl Analyzer for LogAnalyzer {
         "log"
     }
     fn supports(&self, f: &SourceFile) -> bool {
-        f.kind == FileKind::Log || (f.kind == FileKind::Text && looks_like_log(&f.text[..f.text.len().min(4096)]))
+        if super::eventlog::detect_format(f).is_some() {
+            return false; // Event Viewer exports and IIS logs have a dedicated parser.
+        }
+        let head = &f.text[..floor_char(&f.text, 4096)];
+        f.kind == FileKind::Log || (matches!(f.kind, FileKind::Text | FileKind::Unknown) && (looks_like_log(head) || head.lines().take(60).any(|l| l.len() < 2000 && wincodes::any(l))))
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
         analyze_log(f)
@@ -277,7 +282,7 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
         let error_level = matches!(level, Some(Level::Error | Level::Fatal));
         let warn_with_sig = matches!(level, Some(Level::Warn)) && sigs.iter().any(|s| s.id != "perf.slow");
         let header = header_title(raw.trim());
-        let unlevelled_sig = level.is_none() && sigs.iter().any(|s| !matches!(s.id, "perf.slow" | "retry"));
+        let unlevelled_sig = level.is_none() && (sigs.iter().any(|s| !matches!(s.id, "perf.slow" | "retry")) || (raw.len() < 2000 && wincodes::any(raw)));
         if let (Some(h), None, Some(e)) = (&header, level, prev_line_event) {
             // Exception header printed right after a levelled error line: same event.
             if events[e].end_line + 1 == lno && events[e].frames.is_empty() {
@@ -334,13 +339,27 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
             _ => Severity::Low,
         };
         let sig = sigs.iter().min_by_key(|s| knowledge::rank(s.kind)).copied();
-        let mut sev = sig.map(|s| s.severity.max(level_sev.min(Severity::High))).unwrap_or(level_sev);
+        let win = windows_entry(f, first, &sig_text);
+        let mut sev = match win {
+            Some(w) if w.severity == Severity::Info => Severity::Info,
+            Some(w) => w.severity.max(level_sev.min(Severity::High)),
+            None => sig.map(|s| s.severity.max(level_sev.min(Severity::High))).unwrap_or(level_sev),
+        };
         if first.level == Level::Warn {
             sev = sev.min(Severity::Medium);
         }
         let title = redact::redact(&first.title);
         let count = members.len();
-        let mut fd = Finding::new(sig.map(|s| format!("log.{}", s.id)).as_deref().unwrap_or("log.error"), "log", Category::Runtime, sev, if sig.is_some() { Confidence::High } else { Confidence::Medium }, if count > 1 { format!("{} (×{})", title, count) } else { title.clone() }, &f.path, first.line, 1).end(first.end_line, 1);
+        let rule = match (win, sig) {
+            (Some(w), _) => format!("log.win.{}", w.id),
+            (None, Some(s)) => format!("log.{}", s.id),
+            _ => "log.error".to_string(),
+        };
+        let shown = match win {
+            Some(w) if !title.contains(w.name) => format!("{} — {}", w.headline(), title),
+            _ => title.clone(),
+        };
+        let mut fd = Finding::new(&rule, "log", Category::Runtime, sev, if sig.is_some() || win.is_some() { Confidence::High } else { Confidence::Medium }, if count > 1 { format!("{} (×{})", shown, count) } else { shown }, &f.path, first.line, 1).end(first.end_line, 1);
         fd.code_context = redact::redact(&f.text.lines().skip(first.line as usize - 1).take((first.end_line - first.line + 1).min(12) as usize).collect::<Vec<_>>().join("\n"));
         fd = fd.evidence(Evidence::at("occurrences", format!("{} occurrence(s); first on line {}, last on line {}", count, first.line, last.line), &f.path, first.line));
         if let Some(ts) = &first.ts {
@@ -362,11 +381,20 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
             fd = fd.evidence(Evidence::new("chained_from_line", events[c].line.to_string()));
         }
         fd = fd.evidence(Evidence::new("template", tpl.clone())).evidence(Evidence::new("trace_lang", first.lang));
-        match sig {
-            Some(s) => {
+        if let Some(w) = win {
+            if !w.sig.is_empty() && !sigs.iter().any(|s| s.id == w.sig) {
+                fd = fd.evidence(Evidence::new("signature", w.sig));
+            }
+            fd = fd.evidence(Evidence::new("windows_code", w.headline()));
+        }
+        match (win, sig) {
+            (Some(w), _) => {
+                fd = fd.explain(w.meaning).cause(w.name, w.causes).impact(sig.map(|s| s.impact).unwrap_or("See the explanation; the failing component is named in the log line.")).recommend(w.steps[0]).steps(w.steps.iter().copied());
+            }
+            (None, Some(s)) => {
                 fd = fd.explain(s.explanation).cause(s.title, s.root_cause).impact(s.impact).recommend(s.fix);
             }
-            None => {
+            (None, None) => {
                 fd = fd.explain("An error was logged. No known failure signature matched, so LogMind cannot classify it further without more context.").cause("Logged error.", "Unknown — inspect the surrounding log lines and stack frames.").impact("Depends on the failing component.").recommend("Open the referenced source location (if any) and check the preceding log lines.");
             }
         }
@@ -417,6 +445,37 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
         out.push(Finding::new("log.summary", "log", Category::Runtime, Severity::Info, Confidence::Verified, format!("Log summary: {} lines, {} error events in {} distinct groups", f.line_count(), events.len(), clusters.len()), &f.path, 1, 1).explain(format!("Level counts: {}.", if summary.is_empty() { "no levels detected".into() } else { summary })));
     }
     out
+}
+
+fn floor_char(s: &str, max: usize) -> usize {
+    let mut i = s.len().min(max);
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// The most specific Windows code/event for a log event. Crash reports (event 1000) put the
+/// exception code a few lines below the headline, and MSI logs put the failing action's error
+/// above "Return value 3", so those two look at the neighbouring lines.
+fn windows_entry(f: &SourceFile, ev: &Event, own: &str) -> Option<&'static wincodes::WinEntry> {
+    let found = wincodes::find(own);
+    let best = found.first().copied()?;
+    let lines: Vec<&str> = f.text.lines().collect();
+    let window = |from: usize, to: usize| lines[from.min(lines.len())..to.min(lines.len())].join("\n");
+    let neighbour = if best.family == "Windows Event" {
+        Some(window(ev.line as usize - 1, ev.end_line as usize + 20))
+    } else if best.id == "msi.return_value_3" {
+        Some(window((ev.line as usize).saturating_sub(16), ev.line as usize))
+    } else {
+        None
+    };
+    if let Some(ctx) = neighbour {
+        if let Some(sp) = wincodes::find(&ctx).into_iter().find(|e| e.family != best.family && e.severity != Severity::Info) {
+            return Some(sp);
+        }
+    }
+    Some(best)
 }
 
 fn header_title(line: &str) -> Option<String> {

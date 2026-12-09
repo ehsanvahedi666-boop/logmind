@@ -30,8 +30,44 @@ pub struct FixPreview {
     pub lines: Vec<DiffLine>,
     pub can_apply_to_disk: bool,
     pub verification: Verification,
+    /// Encoding the patched file will be written in (the original one unless the fix converts it).
+    pub output_encoding: String,
     #[serde(skip)]
     pub patched_text: String,
+    #[serde(skip)]
+    pub patched_bytes: Vec<u8>,
+}
+
+/// Encode text for disk in the given encoding label (as produced by `detect::decode`), so that a
+/// fix never silently changes a file's encoding or byte-order mark.
+pub fn encode(text: &str, encoding: &str) -> Result<Vec<u8>> {
+    Ok(match encoding {
+        "UTF-8 (BOM)" => {
+            let mut v = vec![0xEF, 0xBB, 0xBF];
+            v.extend_from_slice(text.as_bytes());
+            v
+        }
+        "UTF-16LE" | "UTF-16BE" => {
+            let le = encoding == "UTF-16LE";
+            let mut v = if le { vec![0xFF, 0xFE] } else { vec![0xFE, 0xFF] };
+            for u in text.encode_utf16() {
+                v.extend_from_slice(&if le { u.to_le_bytes() } else { u.to_be_bytes() });
+            }
+            v
+        }
+        "Latin-1 (fallback)" => {
+            let mut v = Vec::with_capacity(text.len());
+            for c in text.chars() {
+                let n = c as u32;
+                if n > 0xFF {
+                    bail!("the fix introduces characters that cannot be stored in this file's legacy single-byte encoding; convert the file to UTF-8 first");
+                }
+                v.push(n as u8);
+            }
+            v
+        }
+        _ => text.as_bytes().to_vec(),
+    })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,8 +104,13 @@ fn key(f: &Finding) -> (String, String) {
 
 /// Re-analyze the patched content and compare with the original findings for the same file.
 pub fn verify(engine: &Engine, original: &SourceFile, patched: &str, target: &Finding) -> Verification {
+    verify_bytes(engine, original, patched.as_bytes().to_vec(), target)
+}
+
+/// Verification on the exact bytes that would be written to disk.
+pub fn verify_bytes(engine: &Engine, original: &SourceFile, patched: Vec<u8>, target: &Finding) -> Verification {
     let before = engine.analyze_files(std::slice::from_ref(original));
-    let pf = SourceFile::from_bytes(&original.path, original.abs_path.clone(), patched.as_bytes().to_vec(), Some(original.kind));
+    let pf = SourceFile::from_bytes(&original.path, original.abs_path.clone(), patched, Some(original.kind));
     let after = engine.analyze_files(&[pf]);
     let count = |v: &[Finding]| {
         let mut m: HashMap<(String, String), usize> = HashMap::new();
@@ -120,19 +161,23 @@ pub fn preview(engine: &Engine, file: &SourceFile, finding: &Finding) -> Result<
         lines.push(DiffLine { tag: "@".into(), old_no: None, new_no: None, text: String::new() });
     }
     lines.pop();
-    let verification = verify(engine, file, &patched, finding);
+    let output_encoding = fix.output_encoding.clone().unwrap_or_else(|| file.encoding.clone());
+    let patched_bytes = encode(&patched, &output_encoding)?;
+    let verification = verify_bytes(engine, file, patched_bytes.clone(), finding);
     Ok(FixPreview {
         finding_id: finding.id.clone(),
         file: file.path.clone(),
         description: fix.description.clone(),
         side_effects: fix.side_effects.clone(),
         original_sha256: file.sha256.clone(),
-        patched_sha256: sha256_hex(patched.as_bytes()),
+        patched_sha256: sha256_hex(&patched_bytes),
         unified_diff: crate::redact::redact(&unified),
         lines,
         can_apply_to_disk: file.abs_path.is_some(),
         verification,
+        output_encoding,
         patched_text: patched,
+        patched_bytes,
     })
 }
 
@@ -147,7 +192,7 @@ pub struct AppliedFix {
 
 /// Write `patched` to `target` after checking the file still matches `expected_sha256`.
 /// A verified backup is written first; the write is atomic (temp file + rename in same dir).
-pub fn apply_to_disk(target: &Path, expected_sha256: &str, patched: &str, backups: &Path, display: &str) -> Result<AppliedFix> {
+pub fn apply_to_disk(target: &Path, expected_sha256: &str, patched: &[u8], backups: &Path, display: &str) -> Result<AppliedFix> {
     let current = std::fs::read(target).with_context(|| "cannot read the target file")?;
     let cur_sha = sha256_hex(&current);
     if cur_sha != expected_sha256 {
@@ -160,8 +205,8 @@ pub fn apply_to_disk(target: &Path, expected_sha256: &str, patched: &str, backup
     if sha256_hex(&std::fs::read(&backup)?) != cur_sha {
         bail!("backup verification failed; nothing was changed");
     }
-    atomic_write(target, patched.as_bytes())?;
-    Ok(AppliedFix { fix_id, file: display.to_string(), backup_path: backup.to_string_lossy().into_owned(), original_sha256: cur_sha, new_sha256: sha256_hex(patched.as_bytes()) })
+    atomic_write(target, patched)?;
+    Ok(AppliedFix { fix_id, file: display.to_string(), backup_path: backup.to_string_lossy().into_owned(), original_sha256: cur_sha, new_sha256: sha256_hex(patched) })
 }
 
 pub fn atomic_write(target: &Path, bytes: &[u8]) -> Result<()> {
@@ -217,19 +262,37 @@ mod tests {
         assert_eq!(pv.verification.status, "PASS", "{:?}", pv.verification);
         assert!(pv.lines.iter().any(|l| l.tag == "-") && pv.lines.iter().any(|l| l.tag == "+"));
         // Stale hash is refused.
-        assert!(apply_to_disk(&p, "deadbeef", &pv.patched_text, &d.path().join("b"), "cfg.json").is_err());
+        assert!(apply_to_disk(&p, "deadbeef", &pv.patched_bytes, &d.path().join("b"), "cfg.json").is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
-        let ap = apply_to_disk(&p, &pv.original_sha256, &pv.patched_text, &d.path().join("b"), "cfg.json").unwrap();
+        let ap = apply_to_disk(&p, &pv.original_sha256, &pv.patched_bytes, &d.path().join("b"), "cfg.json").unwrap();
         assert!(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&p).unwrap()).is_ok());
         undo(&p, Path::new(&ap.backup_path), &ap.new_sha256, &ap.original_sha256).unwrap();
         assert_eq!(sha256_hex(&std::fs::read(&p).unwrap()), ap.original_sha256);
+    }
+    #[test]
+    fn fixes_preserve_bom_and_utf16() {
+        assert_eq!(encode("a", "UTF-8 (BOM)").unwrap(), vec![0xEF, 0xBB, 0xBF, b'a']);
+        assert_eq!(encode("hi", "UTF-16LE").unwrap(), vec![0xFF, 0xFE, b'h', 0, b'i', 0]);
+        assert_eq!(encode("é", "Latin-1 (fallback)").unwrap(), vec![0xE9]);
+        assert!(encode("€", "Latin-1 (fallback)").is_err());
+        // A trailing-comma fix on a UTF-16 file keeps it UTF-16.
+        let engine = Engine::new(1);
+        let mut bytes = vec![0xFF, 0xFE];
+        for u in "{\"a\": 1,}".encode_utf16() {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        let f = SourceFile::from_bytes("x.yaml.json", None, bytes, None);
+        let target = engine.analyze_files(std::slice::from_ref(&f)).into_iter().find(|x| x.rule_id == "json.trailing_comma").unwrap();
+        let pv = preview(&engine, &f, &target).unwrap();
+        assert_eq!(pv.output_encoding, "UTF-16LE");
+        assert_eq!(&pv.patched_bytes[..2], &[0xFF, 0xFE]);
     }
     #[test]
     fn undo_refuses_after_external_modification() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("x.txt");
         std::fs::write(&p, "a").unwrap();
-        let ap = apply_to_disk(&p, &sha256_hex(b"a"), "b", d.path(), "x.txt").unwrap();
+        let ap = apply_to_disk(&p, &sha256_hex(b"a"), b"b", d.path(), "x.txt").unwrap();
         std::fs::write(&p, "user edit").unwrap();
         assert!(undo(&p, Path::new(&ap.backup_path), &ap.new_sha256, &ap.original_sha256).is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "user edit");
