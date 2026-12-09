@@ -32,6 +32,8 @@ pub struct FixPreview {
     pub verification: Verification,
     /// Encoding the patched file will be written in (the original one unless the fix converts it).
     pub output_encoding: String,
+    /// Encoding of the file as analysed.
+    pub input_encoding: String,
     #[serde(skip)]
     pub patched_text: String,
     #[serde(skip)]
@@ -221,6 +223,7 @@ pub fn preview(engine: &Engine, file: &SourceFile, finding: &Finding) -> Result<
         can_apply_to_disk: file.abs_path.is_some(),
         verification,
         output_encoding,
+        input_encoding: file.encoding.clone(),
         patched_text: patched,
         patched_bytes,
     })

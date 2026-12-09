@@ -5,14 +5,13 @@ import { t, num } from '../i18n.js';
 export const sevBadge = (s) => h('span', { class: `sev-badge ${s}` }, t(`sev.${s}`));
 export const confChip = (c) => h('span', { class: `chip conf-${c}`, 'data-tip': t('f.confidence'), title: t('f.confidence') }, t(`conf.${c}`));
 export const roleChip = (r) => (r && r !== 'independent' ? h('span', { class: `chip role-${r}` }, t(`role.${r}`)) : null);
-export const sourceChip = (s) => (s === 'ai' ? h('span', { class: 'chip chip-ai' }, t('src.ai')) : null);
 
 export function loc(f) {
   return `${f.file}${f.line ? `:${f.line}` : ''}${f.line && f.column ? `:${f.column}` : ''}`;
 }
 
 export function emptyState(iconName, title, hint, ...actions) {
-  return h('div', { class: 'empty' }, icon(iconName), h('b', {}, title), hint ? h('div', {}, hint) : null, actions.length ? h('div', { class: 'row' }, actions) : null);
+  return h('div', { class: 'empty' }, h('div', { class: 'ic' }, icon(iconName)), h('b', {}, title), hint ? h('div', {}, hint) : null, actions.length ? h('div', { class: 'row' }, actions) : null);
 }
 
 export function noAnalysis(go) {
@@ -29,11 +28,15 @@ export function sevCounts(summary) {
   return ['critical', 'high', 'medium', 'low', 'info'].map((s) => h('div', { class: `stat sev ${s}` }, h('b', {}, num(summary[s])), h('span', {}, t(`sev.${s}`))));
 }
 
+/** Severity totals as a bordered strip of stat cells. */
+export function statStrip(summary) { return h('div', { class: 'stats' }, sevCounts(summary)); }
+
 export function findingAsText(f) {
   return [
     `[${f.severity.toUpperCase()}] ${f.title}`, `${t('f.id')}: ${f.id}  ${t('f.rule')}: ${f.rule_id}`, `${t('f.location')}: ${loc(f)}`,
     `${t('f.confidence')}: ${f.confidence}  ${t('f.role')}: ${f.role}`, '', f.explanation, f.direct_cause && `${t('f.direct')}: ${f.direct_cause}`,
     f.root_cause && `${t('f.root')}: ${f.root_cause}`, f.impact && `${t('f.impact')}: ${f.impact}`, f.recommended_fix && `${t('f.fix')}: ${f.recommended_fix}`,
+    f.fix_steps?.length && `${t('f.steps')}:\n${f.fix_steps.map((s, i) => `  ${i + 1}. ${s}`).join('\n')}`,
     f.code_context && `\n${f.code_context}`,
   ].filter(Boolean).join('\n');
 }

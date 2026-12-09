@@ -7,7 +7,6 @@ const CONF_RANK = { verified: 3, high: 2, medium: 1, low: 0 };
 
 export const state = {
   settings: null,
-  aiStatus: null,
   analysis: null,
   file: null,
   finding: null,
@@ -17,7 +16,6 @@ export const state = {
   filters: { sev: new Set(SEVERITIES), q: '', role: '', category: '', file: '' },
   sort: { key: 'severity', dir: 'desc' },
   inspectorTab: 'details',
-  chat: [],
 };
 
 const subs = new Set();
@@ -57,7 +55,6 @@ export async function loadAnalysis(id) {
   state.sources.clear();
   state.finding = null;
   state.filters.file = '';
-  state.chat = [];
   const firstWithFindings = a.findings.find((f) => f.severity !== 'info');
   state.file = firstWithFindings ? firstWithFindings.file : (a.files[0]?.path || null);
   state.fixes = await call('v1.fixes_list', { id }).catch(() => []);
@@ -96,7 +93,6 @@ export function selectFile(path) { state.file = path; emit('file'); }
 
 export async function loadSettings() {
   state.settings = await call('v1.settings_get');
-  state.aiStatus = await call('v1.ai_status').catch(() => null);
   emit('settings');
 }
 

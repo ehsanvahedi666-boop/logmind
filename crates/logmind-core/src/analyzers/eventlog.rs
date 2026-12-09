@@ -520,7 +520,7 @@ fn events(f: &SourceFile, recs: Vec<Rec>, fmt: Format) -> Vec<Finding> {
         );
         let title = format!(
             "{}{}",
-            win.map(|w| format!("{} — ", w.headline()))
+            win.map(|w| format!("{} — ", if w.family == "Windows Event" { w.name.to_string() } else { w.headline() }))
                 .unwrap_or_default(),
             base_title
         );

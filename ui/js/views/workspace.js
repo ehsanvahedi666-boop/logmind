@@ -3,9 +3,8 @@ import { h, icon, toast, copyText, clear, fmtBytes } from '../dom.js';
 import { t, num } from '../i18n.js';
 import { state, filteredFindings, countsBySeverity, selectFinding, selectFile, getSource, emit, SEVERITIES } from '../store.js';
 import { createViewer, langKey } from '../viewer.js';
-import { sevBadge, confChip, roleChip, sourceChip, loc, noAnalysis, emptyState, errorBox, findingAsText } from './common.js';
+import { sevBadge, confChip, roleChip, loc, noAnalysis, emptyState, errorBox, findingAsText } from './common.js';
 import { reviewFix, fixHistory } from './fix.js';
-import { explainPanel } from './ai.js';
 
 const MAX_ROWS = 1500;
 
@@ -13,22 +12,23 @@ const MAX_ROWS = 1500;
 
 function kvRow(k, v) { return v || v === 0 ? [h('dt', {}, k), h('dd', {}, v)] : []; }
 
-function textBlock(title, text) {
-  return text ? h('div', {}, h('div', { class: 'section-title' }, title), h('p', { class: 'prose' }, text)) : null;
-}
-
-function detailsTab(f) {
-  return h('div', { class: 'col', style: { gap: '16px' } },
-    textBlock(t('f.explanation'), f.explanation),
-    textBlock(t('f.direct'), f.direct_cause),
-    textBlock(t('f.root'), f.root_cause),
-    textBlock(t('f.impact'), f.impact),
-    f.recommended_fix ? h('div', { class: 'callout' }, h('div', { class: 'section-title' }, t('f.fix')), h('div', {}, f.recommended_fix)) : null,
-    f.code_context ? h('div', {}, h('div', { class: 'section-title' }, t('f.context')), h('pre', { class: 'ctx ltr' }, f.code_context)) : null,
-    h('dl', { class: 'kv' },
+function overviewTab(f) {
+  const steps = f.fix_steps?.length ? f.fix_steps : (f.recommended_fix ? [f.recommended_fix] : []);
+  const win = f.evidence.filter((e) => e.kind === 'windows_code' || e.kind === 'windows_event' || e.kind === 'detail');
+  return h('div', { class: 'col', style: { gap: '20px' } },
+    f.explanation ? h('div', {}, h('div', { class: 'section-title' }, t('f.explanation')), h('p', { class: 'lead-prose' }, f.explanation)) : null,
+    f.code_context ? h('div', {}, h('div', { class: 'section-title' }, t('f.code')), h('pre', { class: 'ctx ltr' }, f.code_context)) : null,
+    win.length ? h('div', {}, h('div', { class: 'section-title' }, icon('windows'), t('f.windows')), h('div', { class: 'col', style: { gap: '4px' } }, win.map((e) => h('div', { class: 'small ltr', style: { textAlign: 'start' } }, e.text)))) : null,
+    steps.length ? h('div', {}, h('div', { class: 'section-title' }, t('f.steps')), h('ol', { class: 'steps', 'data-testid': 'fix-steps' }, steps.map((x) => h('li', {}, x)))) : null,
+    f.fix ? h('div', { class: 'fixbox' }, icon('wrench'), h('div', { class: 'grow small' }, t('f.auto_fix')), h('button', { class: 'btn btn-primary btn-sm', onClick: () => reviewFix(f) }, t('fix.review'))) : null,
+    f.direct_cause || f.root_cause || f.impact ? h('div', { class: 'causes' },
+      f.direct_cause ? h('div', { class: 'cause' }, h('div', { class: 'section-title' }, t('f.direct')), h('p', { class: 'prose' }, f.direct_cause)) : null,
+      f.root_cause ? h('div', { class: 'cause' }, h('div', { class: 'section-title' }, t('f.root')), h('p', { class: 'prose' }, f.root_cause)) : null,
+      f.impact ? h('div', { class: 'cause' }, h('div', { class: 'section-title' }, t('f.impact')), h('p', { class: 'prose' }, f.impact)) : null) : null,
+    h('div', {}, h('div', { class: 'section-title' }, t('f.meta')), h('dl', { class: 'kv' },
       kvRow(t('f.id'), h('span', { class: 'mono ltr' }, f.id)), kvRow(t('f.rule'), h('span', { class: 'mono ltr' }, f.rule_id)),
       kvRow(t('f.category'), f.category), kvRow(t('f.source'), t(`src.${f.source}`)), kvRow(t('f.status'), t(`vs.${f.verification_status}`)),
-      kvRow(t('f.verify'), f.verification_method)));
+      kvRow(t('f.verify'), f.verification_method))));
 }
 
 function evidenceTab(f, go) {
@@ -65,23 +65,22 @@ function fixTab(f) {
 
 export function inspector(f, go, { tab } = {}) {
   if (!f) return h('div', { class: 'panel-body' }, emptyState('info', t('ws.no_finding')));
-  const current = tab || state.inspectorTab;
-  const tabs = ['details', 'evidence', 'rca', 'fix', 'ai'];
+  const tabs = ['details', 'evidence', 'rca', 'fix'];
+  const current = tabs.includes(tab || state.inspectorTab) ? (tab || state.inspectorTab) : 'details';
   const body = h('div', { class: 'insp' });
   const render = (name) => {
     state.inspectorTab = name;
     tabBar.querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
-    clear(body).append(
-      h('div', { class: 'col', style: { gap: '8px' } },
-        h('div', { class: 'row wrap' }, sevBadge(f.severity), confChip(f.confidence), roleChip(f.role), sourceChip(f.source)),
-        h('h2', {}, f.title), h('div', { class: 'xs mono faint ltr' }, loc(f)),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn btn-sm btn-ghost', onClick: () => { selectFinding(f); go('#/workspace'); }, title: t('f.jump') }, icon('arrow', 'flip'), t('f.jump')),
-          h('button', { class: 'btn btn-sm btn-ghost', onClick: async () => { if (await copyText(findingAsText(f))) toast(t('c.copied'), 'ok'); } }, icon('copy'), t('f.copy')))),
-      { details: detailsTab, evidence: (x) => evidenceTab(x, go), rca: rcaTab, fix: fixTab, ai: explainPanel }[name](f));
+    clear(body).append({ details: overviewTab, evidence: (x) => evidenceTab(x, go), rca: rcaTab, fix: fixTab }[name](f));
   };
+  const head = h('div', { class: `issue-head ${f.severity}` },
+    h('div', { class: 'row wrap', style: { gap: '6px' } }, sevBadge(f.severity), confChip(f.confidence), roleChip(f.role), h('span', { class: 'chip conf-low' }, f.category)),
+    h('h2', {}, f.title), h('div', { class: 'loc ltr' }, loc(f)),
+    h('div', { class: 'row actions' },
+      h('button', { class: 'btn btn-sm', onClick: () => { selectFinding(f); go('#/workspace'); }, title: t('f.jump') }, icon('arrow', 'flip'), t('f.jump')),
+      h('button', { class: 'btn btn-sm btn-ghost', onClick: async () => { if (await copyText(findingAsText(f))) toast(t('c.copied'), 'ok'); } }, icon('copy'), t('f.copy'))));
   const tabBar = h('div', { class: 'tabs', role: 'tablist' }, tabs.map((n) => h('button', { role: 'tab', 'data-tab': n, 'aria-selected': String(n === current), onClick: () => render(n) }, t(`tab.${n}`))));
-  const wrap = h('div', { class: 'panel-body' }, tabBar, body);
+  const wrap = h('div', { class: 'panel-body insp-wrap' }, head, tabBar, body);
   render(current);
   return wrap;
 }
@@ -120,9 +119,9 @@ export function findingsTable(onSelect) {
     if (state.sort.key === key) state.sort.dir = state.sort.dir === 'asc' ? 'desc' : 'asc'; else { state.sort.key = key; state.sort.dir = key === 'location' ? 'asc' : 'desc'; }
     emit('filters');
   } }, label);
-  const rows = list.slice(0, MAX_ROWS).map((f) => h('tr', { class: 'frow', tabindex: '0', 'aria-selected': String(state.finding?.id === f.id), 'data-id': f.id, onClick: () => onSelect(f), onKeydown: (e) => { if (e.key === 'Enter') onSelect(f); } },
+  const rows = list.slice(0, MAX_ROWS).map((f) => h('tr', { class: `frow ${f.severity}`, tabindex: '0', 'aria-selected': String(state.finding?.id === f.id), 'data-id': f.id, onClick: () => onSelect(f), onKeydown: (e) => { if (e.key === 'Enter') onSelect(f); } },
     h('td', {}, sevBadge(f.severity)),
-    h('td', { class: 'ttl' }, h('div', { class: 'row wrap', style: { gap: '6px' } }, roleChip(f.role), sourceChip(f.source), h('span', {}, f.title))),
+    h('td', { class: 'ttl' }, h('div', { class: 'row wrap', style: { gap: '6px' } }, roleChip(f.role), h('span', {}, f.title)), h('span', { class: 'rule ltr' }, f.rule_id)),
     h('td', { class: 'loc ltr' }, loc(f)),
     h('td', {}, confChip(f.confidence))));
   return h('table', { class: 'ftable', 'data-testid': 'findings' },

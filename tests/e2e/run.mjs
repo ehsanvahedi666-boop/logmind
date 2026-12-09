@@ -79,11 +79,11 @@ await test('analyze a project folder by path → workspace with findings', async
 
 await test('selecting a finding shows inspector details and highlights the source line', async () => {
   await page.click('tr.frow:has-text("Undefined name")');
-  await page.waitForSelector('.insp h2:has-text("Undefined name")');
+  await page.waitForSelector('.issue-head h2:has-text("Undefined name")');
   await page.waitForSelector('.cl.hl .mark');
   const txt = await page.textContent('.cl.hl');
   assert(txt.includes('rowz'), `highlighted line should contain rowz: ${txt}`);
-  for (const tab of ['Evidence', 'Root cause', 'Fix', 'Explain', 'Details']) await page.click(`.tabs button:has-text("${tab}")`);
+  for (const tab of ['Evidence', 'Root cause', 'Fix', 'Overview']) await page.click(`.tabs button:has-text("${tab}")`);
   await shot('04-inspector');
 });
 
@@ -101,13 +101,13 @@ await test('severity filter and search narrow the findings table', async () => {
 });
 
 await test('J/K keyboard navigation moves the selection', async () => {
-  await page.click('.insp h2');
-  const first = await page.textContent('.insp h2');
+  await page.click('.issue-head h2');
+  const first = await page.textContent('.issue-head h2');
   await page.keyboard.press('j');
-  const second = await page.textContent('.insp h2');
+  const second = await page.textContent('.issue-head h2');
   assert(first !== second, 'J should select another finding');
   await page.keyboard.press('k');
-  assert(await page.textContent('.insp h2') === first, 'K should go back');
+  assert(await page.textContent('.issue-head h2') === first, 'K should go back');
 });
 
 await test('fix review → apply to disk → verified → undo restores the original', async () => {
@@ -150,11 +150,16 @@ await test('root cause page shows causal chains', async () => {
   await shot('06-rca');
 });
 
-await test('offline assistant produces a deterministic, labelled explanation', async () => {
-  await page.click('[data-nav="assistant"]');
-  await page.click('[data-testid="ai-send"]');
-  await page.waitForSelector('.msg .meta:has-text("Deterministic")');
-  await shot('07-assistant');
+await test('command palette (Ctrl+K) navigates and finds findings', async () => {
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('[data-testid="cmdk-input"]');
+  await page.fill('[data-testid="cmdk-input"]', 'Trailing');
+  await page.waitForSelector('.palette-item:has-text("Trailing comma")');
+  await shot('07-command-palette');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.issue-head h2:has-text("Trailing comma")');
+  await page.click('.tabs button:has-text("Overview")');
+  assert(await page.locator('[data-testid="fix-steps"] li').count() >= 1, 'numbered fix steps are shown');
 });
 
 await test('reports: HTML preview renders and every format downloads', async () => {
@@ -207,25 +212,42 @@ await test('history lists analyses, deletes one, purge requires typed confirmati
   assert(await page.locator('[data-testid="history"] tbody tr').count() === 1, 'nothing purged');
 });
 
-await test('settings: theme, language and AI provider persist', async () => {
+await test('settings: theme and language persist; no AI or network settings exist', async () => {
   await page.click('[data-nav="settings"]');
   await page.click('.seg button:has-text("Light")');
   assert(await page.getAttribute('html', 'data-theme') === 'light');
-  await page.selectOption('[data-testid="provider"]', 'ollama');
+  await page.waitForSelector('[data-testid="privacy-note"]');
+  assert(await page.locator('[data-testid="provider"]').count() === 0, 'AI provider setting must be gone');
   await page.click('[data-testid="save-settings"]');
   await page.waitForSelector('.toast:has-text("Settings saved")');
   await page.reload();
   await page.waitForSelector('#rail button');
   assert(await page.getAttribute('html', 'data-theme') === 'light', 'theme should persist');
   await page.click('[data-nav="settings"]');
-  assert(await page.inputValue('[data-testid="provider"]') === 'ollama', 'provider should persist');
   await shot('09-settings-light');
-  await page.selectOption('[data-testid="provider"]', 'offline');
   await page.click('.seg button:has-text("فارسی")');
   await page.click('[data-testid="save-settings"]');
   await page.waitForFunction(() => document.documentElement.dir === 'rtl');
   await page.click('[data-nav="workspace"]').catch(() => {});
   await shot('10-rtl');
+  await page.click('[data-nav="settings"]');
+  await page.click('.seg button:has-text("English")');
+  await page.click('.seg button:has-text("Dark"), .seg button:has-text("تیره")');
+  await page.click('[data-testid="save-settings"]');
+  await page.waitForFunction(() => document.documentElement.dir === 'ltr');
+});
+
+await test('Windows Event Viewer export is parsed and explained', async () => {
+  await page.click('[data-nav="dashboard"]');
+  await page.click('[data-testid="paste"]');
+  await page.selectOption('.dialog select', 'csv');
+  await page.fill('.dialog input', 'System.csv');
+  await page.fill('.dialog textarea', 'Level,Date and Time,Source,Event ID,Task Category\nCritical,11/30/2026 9:14:00 AM,Microsoft-Windows-Kernel-Power,41,(63),The system has rebooted without cleanly shutting down first.\nError,11/30/2026 9:10:00 AM,Disk,7,None,"The device, \\Device\\Harddisk0\\DR0, has a bad block."\n');
+  await page.click('.dialog button[data-action="go"]');
+  await page.waitForSelector('tr.frow:has-text("Bad block")', { timeout: 15000 });
+  await page.click('tr.frow:has-text("Bad block")');
+  await page.waitForSelector('[data-testid="fix-steps"] li');
+  await shot('11-windows-event');
 });
 
 await test('about page shows diagnostics and support matrix', async () => {

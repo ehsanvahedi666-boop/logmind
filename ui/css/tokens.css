@@ -1,4 +1,7 @@
-/* LogMind design tokens — see docs/03-DESIGN-SYSTEM.md */
+/* LogMind design tokens — see docs/03-DESIGN-SYSTEM.md
+   Neutral, low-chroma surfaces with one accent; severity colours are the only saturated hues so
+   that problems stand out (information hierarchy as in Sentry's issue view, restrained chrome as
+   in Linear). Every text/background pair meets WCAG AA in both themes. */
 @font-face { font-family: "Inter"; src: url("../assets/fonts/inter-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Inter"; src: url("../assets/fonts/inter-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Inter"; src: url("../assets/fonts/inter-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
@@ -8,33 +11,37 @@
 @font-face { font-family: "Vazirmatn"; src: url("../assets/fonts/Vazirmatn-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 
 :root {
-  --bg-0:#0d1014; --bg-1:#13171d; --bg-2:#1a1f27; --bg-3:#222834; --line:#262c36; --line-strong:#343c49;
-  --text-0:#e8ecf1; --text-1:#a3adbb; --text-2:#6b7685;
-  --accent:#3cc9e6; --accent-ink:#04141a; --accent-soft:rgba(60,201,230,.12);
-  --sev-critical:#ff4d6a; --sev-high:#ff8a3d; --sev-medium:#f2c94c; --sev-low:#5fb3ff; --sev-info:#8b95a5;
-  --ok:#3ddc97; --warn:#f2c94c; --err:#ff4d6a;
-  --code-bg:#0f1318; --code-kw:#c792ea; --code-str:#c3e88d; --code-num:#f78c6c; --code-com:#5c6773; --code-fn:#82aaff; --code-type:#ffcb6b;
-  --diff-add:rgba(61,220,151,.13); --diff-del:rgba(255,77,106,.14); --hl-line:rgba(60,201,230,.10);
-  --shadow:0 12px 40px rgba(0,0,0,.45);
-  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s7:28px; --s8:32px;
-  --r-sm:6px; --r-md:10px;
-  --font-ui:"Inter", "Vazirmatn", "Segoe UI", system-ui, sans-serif;
+  /* Surfaces: app background → sidebar/chrome → cards → raised/hover */
+  --bg-0:#0b0c0f; --bg-1:#111317; --bg-2:#171a1f; --bg-3:#1f232a; --bg-4:#282d36;
+  --line:rgba(255,255,255,.07); --line-strong:rgba(255,255,255,.12); --line-focus:rgba(130,150,255,.55);
+  --text-0:#eef0f3; --text-1:#aab1bd; --text-2:#757d8a;
+  --accent:#7c8cff; --accent-strong:#94a1ff; --accent-ink:#0b0e24; --accent-soft:rgba(124,140,255,.13); --accent-line:rgba(124,140,255,.35);
+  --sev-critical:#ff5c72; --sev-high:#ff9147; --sev-medium:#f0c64d; --sev-low:#5eb1ff; --sev-info:#8b93a1;
+  --ok:#3fd69b; --warn:#f0c64d; --err:#ff5c72;
+  --code-bg:#0d0f12; --code-kw:#c79bff; --code-str:#a9dc76; --code-num:#ff9e64; --code-com:#5f6875; --code-fn:#7fb4ff; --code-type:#ffd479;
+  --diff-add:rgba(63,214,155,.13); --diff-del:rgba(255,92,114,.14); --hl-line:rgba(124,140,255,.11);
+  --shadow-1:0 1px 2px rgba(0,0,0,.35); --shadow-2:0 8px 24px rgba(0,0,0,.38); --shadow:0 24px 64px rgba(0,0,0,.55);
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s7:32px; --s8:40px; --s9:56px;
+  --r-xs:4px; --r-sm:6px; --r-md:10px; --r-lg:14px;
+  --font-ui:"Inter", "Vazirmatn", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display:"Inter", "Vazirmatn", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --font-mono:"JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-  --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:15px; --fs-xl:18px; --fs-2xl:24px; --fs-3xl:32px;
-  --rail:56px; --sidebar:268px; --inspector:400px; --status:26px;
-  --t-fast:120ms; --t-med:180ms;
+  --fs-2xs:10.5px; --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-lg:15px; --fs-xl:18px; --fs-2xl:24px; --fs-3xl:34px;
+  --sidebar-w:232px; --sidebar-c:60px; --topbar:48px; --tree:248px; --inspector:440px; --status:28px;
+  --t-fast:120ms; --t-med:200ms; --ease:cubic-bezier(.2,.7,.2,1);
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg-0:#f6f7f9; --bg-1:#ffffff; --bg-2:#eef1f5; --bg-3:#e4e8ee; --line:#dde2e9; --line-strong:#c8ced6;
-  --text-0:#11151a; --text-1:#4a5462; --text-2:#6f7987;
-  --accent:#0a84a8; --accent-ink:#ffffff; --accent-soft:rgba(10,132,168,.10);
-  --sev-critical:#d1173a; --sev-high:#c85a0c; --sev-medium:#9a7400; --sev-low:#1f6fc4; --sev-info:#6b7685;
-  --ok:#178a5a; --warn:#9a7400; --err:#d1173a;
-  --code-bg:#fbfcfd; --code-kw:#7c3aed; --code-str:#267a3c; --code-num:#b4441c; --code-com:#8a94a3; --code-fn:#1d5fc2; --code-type:#9a6400;
-  --diff-add:rgba(23,138,90,.12); --diff-del:rgba(209,23,58,.10); --hl-line:rgba(10,132,168,.10);
-  --shadow:0 12px 40px rgba(20,30,40,.18);
+  --bg-0:#f6f7f9; --bg-1:#ffffff; --bg-2:#f1f3f6; --bg-3:#e8ebf0; --bg-4:#dde1e8;
+  --line:rgba(16,24,40,.08); --line-strong:rgba(16,24,40,.14); --line-focus:rgba(70,90,230,.55);
+  --text-0:#101318; --text-1:#4a5260; --text-2:#6b7380;
+  --accent:#4a5be6; --accent-strong:#3b4bd6; --accent-ink:#ffffff; --accent-soft:rgba(74,91,230,.09); --accent-line:rgba(74,91,230,.30);
+  --sev-critical:#d0193f; --sev-high:#c2560a; --sev-medium:#946f00; --sev-low:#1d6fc7; --sev-info:#69717e;
+  --ok:#13845a; --warn:#946f00; --err:#d0193f;
+  --code-bg:#fbfbfc; --code-kw:#7c3aed; --code-str:#2b7a3d; --code-num:#b4441c; --code-com:#8b93a0; --code-fn:#1f5fc2; --code-type:#996300;
+  --diff-add:rgba(19,132,90,.11); --diff-del:rgba(208,25,63,.09); --hl-line:rgba(74,91,230,.09);
+  --shadow-1:0 1px 2px rgba(16,24,40,.06); --shadow-2:0 8px 24px rgba(16,24,40,.10); --shadow:0 24px 64px rgba(16,24,40,.18);
   color-scheme: light;
 }
-:root[lang="fa"] { --font-ui:"Vazirmatn", "Inter", "Segoe UI", system-ui, sans-serif; --fs-md:13.5px; }
+:root[lang="fa"] { --font-ui:"Vazirmatn", "Inter", "Segoe UI", system-ui, sans-serif; --font-display:"Vazirmatn", "Inter", system-ui, sans-serif; --fs-md:13.5px; }
 @media (prefers-reduced-motion: reduce) { :root { --t-fast:0ms; --t-med:0ms; } }

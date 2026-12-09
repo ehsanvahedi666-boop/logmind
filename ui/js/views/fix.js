@@ -29,6 +29,7 @@ export function diffView(lines, mode) {
       }
     }
   }
+  if (!lines.length) return h('div', { class: 'diff', 'data-testid': 'diff' }, h('div', { class: 'nochange' }, t('fix.no_text_change')));
   const head = mode === 'unified' ? null : h('thead', {}, h('tr', {}, h('td', { colspan: '2', class: 'muted', style: { padding: '6px 8px' } }, t('diff.original')), h('td', { colspan: '2', class: 'muted', style: { padding: '6px 8px' } }, t('diff.proposed'))));
   return h('div', { class: 'diff', 'data-testid': 'diff' }, h('table', {}, head, h('tbody', {}, rows)));
 }
@@ -59,6 +60,7 @@ export async function reviewFix(finding) {
   const body = h('div', { class: 'col', style: { gap: '14px' } },
     h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 'section-title' }, t('fix.description')), h('div', {}, pv.description), h('div', { class: 'xs faint ltr' }, pv.file)), modeSeg),
     holder,
+    pv.output_encoding && pv.input_encoding && pv.output_encoding !== pv.input_encoding ? h('div', { class: 'callout', 'data-testid': 'encoding-change' }, h('div', { class: 'section-title' }, t('fix.encoding')), h('div', { class: 'small' }, t('fix.encoding_body', { to: pv.output_encoding, from: pv.input_encoding }))) : null,
     pv.side_effects ? h('div', { class: 'callout warnc' }, h('div', { class: 'section-title' }, t('fix.side')), h('div', { class: 'small' }, pv.side_effects)) : null,
     verificationBlock(pv.verification),
     pv.can_apply_to_disk ? null : h('div', { class: 'callout' }, t('fix.pasted')));

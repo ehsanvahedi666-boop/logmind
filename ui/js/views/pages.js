@@ -3,7 +3,7 @@ import { h, icon, toast, dialog, copyText, fmtBytes } from '../dom.js';
 import { t, num, fmtDate, setLang } from '../i18n.js';
 import { call, isDesktop, pickSavePath } from '../api.js';
 import { state, emit, selectFinding, loadSettings, loadAnalysis } from '../store.js';
-import { sevBadge, confChip, roleChip, loc, noAnalysis, emptyState, errorBox, sevCounts, toggle, download, base64ToBytes } from './common.js';
+import { sevBadge, confChip, roleChip, loc, noAnalysis, emptyState, errorBox, statStrip, toggle, download, base64ToBytes } from './common.js';
 import { inspector, filterBar, findingsTable } from './workspace.js';
 
 /* ---------------- Findings explorer ---------------- */
@@ -19,7 +19,7 @@ export function findingsView(go) {
   const el = h('div', { class: 'ws', style: { gridTemplateColumns: 'minmax(0,1fr) var(--inspector)' } },
     h('div', { class: 'panel' },
       h('div', { class: 'page-head', style: { padding: '20px 20px 0', marginBottom: '12px' } }, h('div', { class: 'grow' }, h('h1', { style: { fontSize: 'var(--fs-xl)', margin: 0 } }, t('nav.findings')), h('p', { class: 'small' }, a.title)),
-        h('div', { class: 'row', style: { gap: '20px' } }, sevCounts(a.summary))),
+        h('div', { style: { width: '460px' } }, statStrip(a.summary))),
       filters, table),
     insp);
   render();
@@ -58,7 +58,7 @@ export function rcaView(go) {
 /* ---------------- History ---------------- */
 export function historyView(go) {
   const q = h('input', { class: 'input', placeholder: t('c.search'), 'aria-label': t('c.search') });
-  const list = h('div', {});
+  const list = h('div', { class: 'table-card' });
   const load = async () => {
     try {
       const rows = await call('v1.history_list', { query: q.value, limit: 500 });
@@ -140,35 +140,11 @@ export function reportsView(go) {
 }
 
 /* ---------------- Settings ---------------- */
-const DEFAULT_URL = { ollama: 'http://127.0.0.1:11434', openai_compatible: '', anthropic: 'https://api.anthropic.com' };
 export function settingsView() {
   const s = structuredClone(state.settings);
-  const field = (label, control, hint) => h('div', { class: 'field' }, h('label', {}, label), control, hint ? h('div', { class: 'hint' }, hint) : null);
-  const row = (label, control, hint) => h('div', { class: 'row', style: { justifyContent: 'space-between', marginBottom: '14px' } }, h('div', {}, h('div', {}, label), hint ? h('div', { class: 'xs faint' }, hint) : null), control);
+  const row = (label, control, hint) => h('div', { class: 'setting' }, h('div', {}, h('div', { style: { fontWeight: '500' } }, label), hint ? h('div', { class: 'xs faint', style: { marginTop: '2px' } }, hint) : null), control);
   const seg = (opts, val, set) => h('div', { class: 'seg' }, opts.map(([v, l]) => h('button', { 'aria-pressed': String(v === val), onClick: (e) => { set(v); for (const b of e.target.parentElement.children) b.setAttribute('aria-pressed', String(b === e.target)); } }, l)));
   const numIn = (val, min, max, set) => { const i = h('input', { class: 'input', type: 'number', min, max, value: val, style: { width: '90px' } }); i.addEventListener('input', () => set(Number(i.value))); return i; };
-
-  const aiBox = h('div', {});
-  const renderAi = () => {
-    const ai = s.ai; const p = ai.provider;
-    const prov = h('select', { class: 'input select', 'aria-label': t('set.provider'), 'data-testid': 'provider' }, ['offline', 'ollama', 'openai_compatible', 'anthropic'].map((v) => h('option', { value: v }, t(`set.p.${v}`))));
-    prov.value = p;
-    prov.addEventListener('change', () => { ai.provider = prov.value; ai.base_url = ''; ai.model = ''; renderAi(); });
-    const url = h('input', { class: 'input ltr', value: ai.base_url, placeholder: DEFAULT_URL[p] || 'https://…' }); url.addEventListener('input', () => { ai.base_url = url.value.trim(); });
-    const model = h('input', { class: 'input ltr', value: ai.model, placeholder: { ollama: 'llama3.2:3b', anthropic: 'claude-opus-5-5', openai_compatible: 'model name' }[p] || '' }); model.addEventListener('input', () => { ai.model = model.value.trim(); });
-    const key = h('input', { class: 'input ltr', type: 'password', autocomplete: 'off', placeholder: state.aiStatus?.has_key && state.aiStatus.provider === p ? '•••••••• (stored)' : '' });
-    aiBox.replaceChildren(
-      field(t('set.provider'), prov),
-      p !== 'offline' ? [
-        field(t('set.base_url'), url), field(t('set.model'), model),
-        p === 'ollama' ? h('div', { class: 'callout small', style: { marginBottom: '14px' } }, t('set.local_hint')) : null,
-        p !== 'ollama' ? field(t('set.key'), h('div', { class: 'row' }, key,
-          h('button', { class: 'btn', onClick: async () => { if (!key.value) return; try { await call('v1.ai_set_key', { provider: p, key: key.value }); key.value = ''; toast(t('set.key_saved'), 'ok'); await loadSettings(); } catch (e) { toast(e.message, 'error', 7000); } } }, t('set.key_save')),
-          h('button', { class: 'btn btn-ghost', onClick: async () => { try { await call('v1.ai_clear_key', { provider: p }); toast(t('set.key_cleared'), 'ok'); await loadSettings(); } catch (e) { toast(e.message, 'error'); } } }, t('set.key_clear'))), t('set.key_hint')) : null,
-        row(t('set.consent'), toggle(ai.consent_remote, (v) => { ai.consent_remote = v; }, t('set.consent')), t('set.consent_hint')),
-      ] : h('div', { class: 'callout small' }, t('ai.offline')));
-  };
-  renderAi();
   const save = async () => {
     try {
       await call('v1.settings_set', s);
@@ -183,11 +159,11 @@ export function settingsView() {
       row(t('set.theme'), seg([['dark', t('set.dark')], ['light', t('set.light')], ['system', t('set.system')]], s.theme, (v) => { s.theme = v; applyTheme(v); })),
       row(t('set.language'), seg([['en', 'English'], ['fa', 'فارسی']], s.language, (v) => { s.language = v; }))),
     h('div', { class: 'card', style: { marginTop: '12px' } }, h('h3', {}, t('set.privacy')),
+      h('div', { class: 'callout ok small', style: { marginBottom: '8px' }, 'data-testid': 'privacy-note' }, h('div', { class: 'row' }, icon('lock'), t('set.privacy_note'))),
       row(t('set.store_ctx'), toggle(s.store_code_context, (v) => { s.store_code_context = v; }, t('set.store_ctx')), t('set.store_ctx_hint')),
       row(t('set.retention'), numIn(s.retention_days, 0, 3650, (v) => { s.retention_days = v; }), t('set.retention_hint'))),
     h('div', { class: 'card', style: { marginTop: '12px' } }, h('h3', {}, t('set.perf')),
-      row(t('set.threads'), numIn(s.analysis_threads, 1, 16, (v) => { s.analysis_threads = v; }), t('set.threads_hint'))),
-    h('div', { class: 'card', style: { marginTop: '12px' } }, h('h3', {}, t('set.ai')), aiBox)));
+      row(t('set.threads'), numIn(s.analysis_threads, 1, 16, (v) => { s.analysis_threads = v; }), t('set.threads_hint')))));
 }
 
 export function applyTheme(theme) {
@@ -218,7 +194,7 @@ export function aboutView() {
     h('div', { class: 'page-head' }, icon('logo', 'hero-mark'), h('div', { class: 'grow' }, h('h1', {}, 'LogMind'), h('p', {}, t('about.title'))),
       h('button', { class: 'btn', onClick: async () => { if (info && await copyText(JSON.stringify(info, null, 2))) toast(t('c.copied'), 'ok'); } }, icon('copy'), t('about.copy'))),
     h('div', { class: 'card' }, sys),
-    h('h2', {}, t('about.matrix')), matrix,
+    h('h2', {}, t('about.matrix')), h('div', { class: 'table-card' }, matrix),
     h('p', { class: 'xs faint', style: { marginTop: '24px' } }, 'Fonts: Inter, JetBrains Mono, Vazirmatn — SIL Open Font License 1.1. Parsers: tree-sitter grammars (MIT).')));
 }
 

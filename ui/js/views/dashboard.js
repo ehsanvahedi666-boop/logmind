@@ -3,7 +3,7 @@ import { h, icon, toast, dialog, fmtBytes } from '../dom.js';
 import { t, num, fmtDate, setLang } from '../i18n.js';
 import { call, isDesktop, pickPaths } from '../api.js';
 import { state, runJob, emit } from '../store.js';
-import { emptyState, sevBadge, errorBox } from './common.js';
+import { emptyState, sevBadge, errorBox, statStrip } from './common.js';
 
 const PASTE_TYPES = ['auto', 'log', 'python', 'javascript', 'typescript', 'java', 'csharp', 'cpp', 'c', 'go', 'rust', 'php', 'sql', 'sh', 'ps1', 'html', 'css', 'json', 'yaml', 'toml', 'xml', 'ini', 'csv', 'env', 'markdown', 'text'];
 const PASTE_EXT = { log: 'log', python: 'py', javascript: 'js', typescript: 'ts', java: 'java', csharp: 'cs', cpp: 'cpp', c: 'c', go: 'go', rust: 'rs', php: 'php', sql: 'sql', sh: 'sh', ps1: 'ps1', html: 'html', css: 'css', json: 'json', yaml: 'yaml', toml: 'toml', xml: 'xml', ini: 'ini', csv: 'csv', env: 'env', markdown: 'md', text: 'txt' };
@@ -80,37 +80,55 @@ export function welcomeView(go) {
     h('button', { class: 'btn btn-primary btn-lg', onClick: finish, 'data-testid': 'start' }, t('welcome.start'), icon('arrow', 'flip'))));
 }
 
+let browserInput = null;
+/** Open files: native picker in the desktop app, an HTML file input in the development bridge. */
+export async function openFiles(go) {
+  if (isDesktop) { analyzePaths(await pickPaths({ multiple: true }), go); return; }
+  if (!browserInput) {
+    browserInput = h('input', { type: 'file', multiple: true, class: 'hidden', onChange: (e) => { analyzeBrowserFiles(e.target.files, go); e.target.value = ''; } });
+    document.body.append(browserInput);
+  }
+  browserInput.click();
+}
+
+const CAPS = [['code', 'code'], ['config', 'braces'], ['logs', 'terminal'], ['win', 'windows'], ['scripts', 'layers'], ['text', 'type']];
+
 export function dashboardView(go) {
-  const fileInput = h('input', { type: 'file', multiple: true, class: 'hidden', onChange: (e) => { analyzeBrowserFiles(e.target.files, go); e.target.value = ''; } });
-  const openFiles = async () => {
-    if (isDesktop) analyzePaths(await pickPaths({ multiple: true }), go);
-    else fileInput.click();
-  };
   const openFolder = async () => { if (isDesktop) analyzePaths(await pickPaths({ directory: true, multiple: false }), go); };
   const pathIn = h('input', { class: 'input grow ltr', placeholder: t('path.placeholder'), 'aria-label': t('path.placeholder'), onKeydown: (e) => { if (e.key === 'Enter') submitPath(); } });
   const submitPath = () => { const v = pathIn.value.trim(); if (v) analyzePaths(v.split('\n').map((x) => x.trim()).filter(Boolean), go); };
 
   const drop = h('div', { class: 'drop', 'data-testid': 'dropzone' },
-    icon('upload'), h('h3', {}, t('drop.title')), h('p', { class: 'muted', style: { margin: '0 0 16px' } }, t('drop.sub')),
-    h('div', { class: 'row', style: { justifyContent: 'center' } },
-      h('button', { class: 'btn btn-primary', onClick: openFiles, 'data-testid': 'open-files' }, icon('file'), t('c.open_files')),
+    h('div', { class: 'drop-icon' }, icon('upload')), h('h3', {}, t('drop.title')), h('p', { class: 'muted small', style: { margin: '0 auto 18px', maxWidth: '46ch' } }, t('drop.sub')),
+    h('div', { class: 'row wrap', style: { justifyContent: 'center' } },
+      h('button', { class: 'btn btn-primary', onClick: () => openFiles(go), 'data-testid': 'open-files' }, icon('file'), t('c.open_files')),
       h('button', { class: 'btn', onClick: openFolder, disabled: !isDesktop, title: isDesktop ? '' : t('c.desktop_only') }, icon('folder'), t('c.open_folder')),
       h('button', { class: 'btn', onClick: () => openPasteDialog(go), 'data-testid': 'paste' }, icon('paste'), t('c.paste'))),
-    fileInput);
+    h('div', { class: 'path-row' }, pathIn, h('button', { class: 'btn', onClick: submitPath, 'data-testid': 'analyze-path' }, t('path.analyze'))));
+
+  const a = state.analysis;
+  const last = a ? h('div', { class: 'card last' },
+    h('div', { style: { minWidth: '0', maxWidth: '34%' } }, h('div', { class: 'eyebrow' }, t('dash.last')), h('div', { class: 'ltr', style: { fontWeight: '600', marginTop: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, a.title), h('div', { class: 'xs faint' }, `${num(a.files.length)} ${t('hist.col.files')} · ${num(a.findings.length)} ${t('hist.col.findings')}`)),
+    statStrip(a.summary),
+    h('button', { class: 'btn', onClick: () => go('#/workspace') }, t('dash.open_last'), icon('arrow', 'flip'))) : null;
 
   const recent = h('div', {}, h('div', { class: 'skel', style: { height: '120px' } }));
   call('v1.history_list', { limit: 8 }).then((rows) => {
-    recent.replaceChildren(rows.length ? h('table', { class: 'table' },
+    recent.replaceChildren(rows.length ? h('div', { class: 'table-card' }, h('table', { class: 'table' },
       h('thead', {}, h('tr', {}, h('th', {}, t('hist.col.title')), h('th', {}, t('hist.col.date')), h('th', {}, t('hist.col.files')), h('th', {}, t('hist.col.findings')), h('th', {}, t('hist.col.max')))),
       h('tbody', {}, rows.map((r) => h('tr', { class: 'click', tabindex: '0', onClick: () => go(`#/workspace/${r.id}`), onKeydown: (e) => { if (e.key === 'Enter') go(`#/workspace/${r.id}`); } },
-        h('td', {}, h('div', {}, r.title), h('div', { class: 'xs faint ltr' }, r.input_summary)), h('td', { class: 'muted' }, fmtDate(r.created_at)),
-        h('td', {}, num(r.file_count)), h('td', {}, num(r.finding_count)), h('td', {}, r.max_severity ? sevBadge(r.max_severity) : '—')))))
+        h('td', {}, h('div', { style: { fontWeight: '500' } }, r.title), h('div', { class: 'xs faint ltr' }, r.input_summary)), h('td', { class: 'muted' }, fmtDate(r.created_at)),
+        h('td', {}, num(r.file_count)), h('td', {}, num(r.finding_count)), h('td', {}, r.max_severity ? sevBadge(r.max_severity) : '—'))))))
       : emptyState('history', t('recent.empty')));
   }).catch((e) => recent.replaceChildren(errorBox(e)));
 
   return h('div', { class: 'page' }, h('div', { class: 'page-narrow' },
-    h('div', { class: 'page-head' }, h('div', { class: 'grow' }, h('h1', {}, t('dash.title')), h('p', {}, t('dash.sub')))),
-    drop,
-    h('div', { class: 'row', style: { marginTop: '12px' } }, pathIn, h('button', { class: 'btn', onClick: submitPath, 'data-testid': 'analyze-path' }, t('path.analyze'))),
+    h('div', { class: 'hero' },
+      h('div', {}, h('span', { class: 'eyebrow' }, t('nav.dashboard')), h('h1', {}, t('dash.hero_title')), h('p', {}, t('dash.hero_sub')),
+        h('div', { class: 'pills' }, [['lock', 'welcome.p3t'], ['check', 'welcome.p1t'], ['tree', 'welcome.p2t']].map(([ic, k]) => h('span', { class: 'pill' }, icon(ic), t(k))))),
+      drop),
+    last,
+    h('h2', {}, t('dash.caps')),
+    h('div', { class: 'caps' }, CAPS.map(([k, ic]) => h('div', { class: 'cap' }, h('div', { class: 'ic' }, icon(ic)), h('b', {}, t(`cap.${k}.t`)), h('p', {}, t(`cap.${k}.d`))))),
     h('h2', {}, t('recent')), recent));
 }
