@@ -201,10 +201,10 @@ impl Analyzer for JsonAnalyzer {
             }
             Err(_) => {}
         }
-        let fixable: Vec<&json_doctor::Diag> = diags
-            .iter()
-            .filter(|d| !d.edits.is_empty() && !d.tolerated)
-            .collect();
+        // Tolerated problems (trailing commas in .NET/JSONC) are included too, so the combined
+        // repair produces strict JSON that every tool can read.
+        let fixable: Vec<&json_doctor::Diag> =
+            diags.iter().filter(|d| !d.edits.is_empty()).collect();
         if fixable.len() >= 2 {
             let owned: Vec<json_doctor::Diag> = fixable.iter().map(|d| (*d).clone()).collect();
             let edits = json_doctor::combined_edits(&owned);
@@ -1020,6 +1020,21 @@ mod tests {
         assert_eq!(r[0].rule_id, "json.duplicate_key");
         assert_eq!(r[0].line, 2);
         assert!(run(&JsonAnalyzer, "tsconfig.json", "{ // c\n \"a\": 1 }").is_empty());
+    }
+    #[test]
+    fn appsettings_repair_all_yields_strict_json() {
+        let t = "{\n  \"ConnectionStrings\": {\n    \"Default\": \"Server=.\\SQLEXPRESS;Database=Shop\"\n  },\n  \"Logging\": { \"LogLevel\": { \"Default\": \"Information\" } }\n  \"Storage\": {\n    \"Root\": \"C:\\Users\\Shop\\new\\data\",\n    \"MaxFiles\": 0100,\n    \"Enabled\": True,\n  },\n}\n";
+        let r = run(&JsonAnalyzer, "appsettings.json", t);
+        let all = r.iter().find(|x| x.rule_id == "json.repair_all").unwrap();
+        let out = crate::remediation::apply_edits(t, &all.fix.as_ref().unwrap().edits).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["Storage"]["Root"], "C:\\Users\\Shop\\new\\data");
+        assert_eq!(
+            v["ConnectionStrings"]["Default"],
+            "Server=.\\SQLEXPRESS;Database=Shop"
+        );
+        assert_eq!(v["Storage"]["MaxFiles"], 100);
+        assert_eq!(v["Storage"]["Enabled"], true);
     }
     #[test]
     fn json_deep_nesting_rejected() {

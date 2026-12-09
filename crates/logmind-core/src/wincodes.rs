@@ -38,7 +38,11 @@ pub struct WinEntry {
 impl WinEntry {
     pub fn headline(&self) -> String {
         // "Windows Event Event 41 …" reads badly: the code already names the family.
-        let fam_in_code = self.code.split_whitespace().next().is_some_and(|w| self.family.contains(w));
+        let fam_in_code = self
+            .code
+            .split_whitespace()
+            .next()
+            .is_some_and(|w| self.family.contains(w));
         match (self.code.is_empty(), self.name.is_empty()) {
             (false, false) if fam_in_code => format!("{} ({})", self.code, self.name),
             (false, false) => format!("{} {} ({})", self.family, self.code, self.name),

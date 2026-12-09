@@ -30,6 +30,7 @@ impl Analyzer for DocumentAnalyzer {
             FileKind::Pdf => vec![Finding::new("doc.pdf_not_analyzed", "document", Category::Unsupported, Severity::Info, Confidence::Verified, "PDF identified — content is not analyzed in this version", &f.path, 1, 1).explain("LogMind identifies PDF files by signature but does not extract their text yet. Export the text (or the original source) and analyze that instead.")],
             FileKind::Binary if [".evtx", ".dmp", ".etl"].iter().any(|e| f.path.to_ascii_lowercase().ends_with(e)) => vec![], // explained by winfiles
             FileKind::Binary => vec![Finding::new("doc.binary", "document", Category::Unsupported, Severity::Info, Confidence::Verified, "Binary file — not decoded and never executed", &f.path, 1, 1).explain("The file contains binary data. LogMind does not interpret binary files as text and never executes uploaded files.")],
+            FileKind::Unknown if [".reg", ".bat", ".cmd"].iter().any(|e| f.path.to_ascii_lowercase().ends_with(e)) => vec![], // analysed by winfiles
             FileKind::Unknown => vec![Finding::new("doc.unknown_format", "document", Category::Unsupported, Severity::Info, Confidence::Verified, "Unrecognised text format — only secret scanning was applied", &f.path, 1, 1).explain("No dedicated analyzer exists for this format. Paste it with an explicit type, or rename the file with the correct extension.")],
             _ => vec![],
         }

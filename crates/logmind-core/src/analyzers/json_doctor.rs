@@ -438,7 +438,26 @@ impl<'a> Lexer<'a> {
 
         if !bad_escapes.is_empty() {
             let pathish = windows_pathish(body);
-            let fixed: String = {
+            let fixed: String = if pathish {
+                // In a path every lone backslash is a separator, including the ones that happen to
+                // form a valid escape (C:\new is "C:" + newline + "ew" otherwise).
+                let mut out = String::new();
+                let mut it = body.chars().peekable();
+                while let Some(c) = it.next() {
+                    if c == '\\' {
+                        match it.peek() {
+                            Some('\\') | Some('"') => {
+                                out.push('\\');
+                                out.push(it.next().unwrap());
+                            }
+                            _ => out.push_str("\\\\"),
+                        }
+                    } else {
+                        out.push(c);
+                    }
+                }
+                out
+            } else {
                 let mut out = String::new();
                 let mut idx = body_start;
                 for &b in &bad_escapes {
@@ -1091,6 +1110,12 @@ mod tests {
         assert!(valid(t));
         assert_eq!(rules(t), vec!["json.windows_path_escape_trap"]);
         assert!(rules(r#"{"re": "\\d+\n"}"#).is_empty());
+        // A path with both invalid escapes (\U, \S) and a valid-looking one (\n): every
+        // separator must be doubled, otherwise "new" silently becomes a line break.
+        let t = r#"{"root": "C:\Users\Shop\new\data", "ok": "C:\\x"}"#;
+        let v: serde_json::Value = serde_json::from_str(&repaired(t)).unwrap();
+        assert_eq!(v["root"], "C:\\Users\\Shop\\new\\data");
+        assert_eq!(v["ok"], "C:\\x");
     }
     #[test]
     fn many_errors_in_one_pass_and_full_repair() {
