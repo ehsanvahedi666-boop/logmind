@@ -29,7 +29,11 @@ pub enum Format {
 
 pub fn detect_format(f: &SourceFile) -> Option<Format> {
     let head = &f.text[..f.text.len().min(8192)];
-    let first = head.lines().next().unwrap_or("").trim_start_matches('\u{feff}');
+    let first = head
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('\u{feff}');
     if head.contains("#Fields:") && (head.contains("sc-status") || head.contains("cs-uri-stem")) {
         return Some(Format::W3c);
     }
@@ -47,16 +51,28 @@ pub fn detect_format(f: &SourceFile) -> Option<Format> {
     if head.contains("<Event xmlns") && head.contains("<EventID") {
         return Some(Format::Xml);
     }
-    if BLOCK_KEY.find_iter(head).filter(|m| m.as_str().contains("Event ID")).count() >= 1 && head.contains("Source:") {
+    if BLOCK_KEY
+        .find_iter(head)
+        .filter(|m| m.as_str().contains("Event ID"))
+        .count()
+        >= 1
+        && head.contains("Source:")
+    {
         return Some(Format::Blocks);
     }
-    if head.lines().any(|l| l.starts_with("ProviderName ")) && head.lines().any(|l| l.starts_with("Id ") || l.starts_with("Id  ")) {
+    if head.lines().any(|l| l.starts_with("ProviderName "))
+        && head
+            .lines()
+            .any(|l| l.starts_with("Id ") || l.starts_with("Id  "))
+    {
         return Some(Format::FormatList);
     }
     None
 }
 
-static BLOCK_KEY: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?m)^\s*(Log Name|Source|Date|Event ID|Level|Task Category|Description):").unwrap());
+static BLOCK_KEY: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?m)^\s*(Log Name|Source|Date|Event ID|Level|Task Category|Description):").unwrap()
+});
 
 #[derive(Debug, Clone, Default)]
 struct Rec {
@@ -76,7 +92,10 @@ impl Analyzer for EventLogAnalyzer {
         "eventlog"
     }
     fn supports(&self, f: &SourceFile) -> bool {
-        matches!(f.kind, FileKind::Log | FileKind::Text | FileKind::Unknown | FileKind::Csv | FileKind::Xml) && detect_format(f).is_some()
+        matches!(
+            f.kind,
+            FileKind::Log | FileKind::Text | FileKind::Unknown | FileKind::Csv | FileKind::Xml
+        ) && detect_format(f).is_some()
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
         match detect_format(f) {
@@ -91,7 +110,11 @@ impl Analyzer for EventLogAnalyzer {
                 };
                 // Event Viewer and Get-WinEvent list newest first; restore chronological order.
                 let parsed: Vec<&String> = recs.iter().filter_map(|r| r.ts.as_ref()).collect();
-                let newest_first = if parsed.len() >= 2 { parsed.first() > parsed.last() } else { matches!(fmt, Format::Delimited(_) | Format::FormatList) };
+                let newest_first = if parsed.len() >= 2 {
+                    parsed.first() > parsed.last()
+                } else {
+                    matches!(fmt, Format::Delimited(_) | Format::FormatList)
+                };
                 if newest_first {
                     recs.reverse();
                 }
@@ -119,21 +142,34 @@ fn level_name(s: &str) -> String {
 
 /// Normalise the timestamps of the export formats to `YYYY-MM-DD HH:MM:SS`.
 fn norm_ts(s: &str) -> Option<String> {
-    static ISO: Lazy<Regex> = Lazy::new(|| Regex::new(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})").unwrap());
-    static US: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)^(\d{1,2})/(\d{1,2})/(\d{4}),? (\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)?").unwrap());
-    static DOT: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(\d{1,2})\.(\d{1,2})\.(\d{4}),? (\d{1,2}):(\d{2}):(\d{2})").unwrap());
+    static ISO: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})").unwrap());
+    static US: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"(?i)^(\d{1,2})/(\d{1,2})/(\d{4}),? (\d{1,2}):(\d{2}):(\d{2})\s*(AM|PM)?")
+            .unwrap()
+    });
+    static DOT: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r"^(\d{1,2})\.(\d{1,2})\.(\d{4}),? (\d{1,2}):(\d{2}):(\d{2})").unwrap()
+    });
     let s = s.trim();
     if let Some(c) = ISO.captures(s) {
         let y: u32 = c[1].parse().ok()?;
         if y < 1900 {
             return None; // Solar Hijri or other calendars: keep file order.
         }
-        return Some(format!("{}-{}-{} {}:{}:{}", &c[1], &c[2], &c[3], &c[4], &c[5], &c[6]));
+        return Some(format!(
+            "{}-{}-{} {}:{}:{}",
+            &c[1], &c[2], &c[3], &c[4], &c[5], &c[6]
+        ));
     }
     if let Some(c) = US.captures(s) {
         let (a, b): (u32, u32) = (c[1].parse().ok()?, c[2].parse().ok()?);
         let mut h: u32 = c[4].parse().ok()?;
-        let (m, d) = if c.get(7).is_none() && a > 12 { (b, a) } else { (a, b) };
+        let (m, d) = if c.get(7).is_none() && a > 12 {
+            (b, a)
+        } else {
+            (a, b)
+        };
         if let Some(ap) = c.get(7) {
             let pm = ap.as_str().eq_ignore_ascii_case("PM");
             if pm && h < 12 {
@@ -143,20 +179,43 @@ fn norm_ts(s: &str) -> Option<String> {
                 h = 0;
             }
         }
-        return Some(format!("{}-{:02}-{:02} {:02}:{}:{}", &c[3], m, d, h, &c[5], &c[6]));
+        return Some(format!(
+            "{}-{:02}-{:02} {:02}:{}:{}",
+            &c[3], m, d, h, &c[5], &c[6]
+        ));
     }
     if let Some(c) = DOT.captures(s) {
-        let (d, m, h): (u32, u32, u32) = (c[1].parse().ok()?, c[2].parse().ok()?, c[4].parse().ok()?);
-        return Some(format!("{}-{:02}-{:02} {:02}:{}:{}", &c[3], m, d, h, &c[5], &c[6]));
+        let (d, m, h): (u32, u32, u32) =
+            (c[1].parse().ok()?, c[2].parse().ok()?, c[4].parse().ok()?);
+        return Some(format!(
+            "{}-{:02}-{:02} {:02}:{}:{}",
+            &c[3], m, d, h, &c[5], &c[6]
+        ));
     }
     None
 }
 
 fn parse_delimited(f: &SourceFile, delim: u8) -> Vec<Rec> {
-    let mut rdr = csv::ReaderBuilder::new().delimiter(delim).flexible(true).has_headers(true).from_reader(f.text.trim_start_matches('\u{feff}').as_bytes());
-    let headers: Vec<String> = rdr.headers().map(|h| h.iter().map(|x| x.trim().to_string()).collect()).unwrap_or_default();
-    let col = |names: &[&str]| headers.iter().position(|h| names.iter().any(|n| h.eq_ignore_ascii_case(n)));
-    let (li, di, si, ii) = (col(&["Level", "Keywords"]), col(&["Date and Time", "TimeCreated", "Date"]), col(&["Source", "ProviderName"]), col(&["Event ID", "Id", "EventID"]));
+    let mut rdr = csv::ReaderBuilder::new()
+        .delimiter(delim)
+        .flexible(true)
+        .has_headers(true)
+        .from_reader(f.text.trim_start_matches('\u{feff}').as_bytes());
+    let headers: Vec<String> = rdr
+        .headers()
+        .map(|h| h.iter().map(|x| x.trim().to_string()).collect())
+        .unwrap_or_default();
+    let col = |names: &[&str]| {
+        headers
+            .iter()
+            .position(|h| names.iter().any(|n| h.eq_ignore_ascii_case(n)))
+    };
+    let (li, di, si, ii) = (
+        col(&["Level", "Keywords"]),
+        col(&["Date and Time", "TimeCreated", "Date"]),
+        col(&["Source", "ProviderName"]),
+        col(&["Event ID", "Id", "EventID"]),
+    );
     // Event Viewer CSV exports have no header for the description: it is the extra last column.
     let mi = col(&["Message", "Description", "General"]).or(Some(headers.len()));
     let mut out = vec![];
@@ -164,11 +223,23 @@ fn parse_delimited(f: &SourceFile, delim: u8) -> Vec<Rec> {
         let get = |i: Option<usize>| i.and_then(|i| rec.get(i)).unwrap_or("").to_string();
         // Message is the last column in Event Viewer exports and may itself contain the delimiter.
         let message = match mi {
-            Some(i) if i < rec.len() => rec.iter().skip(i).collect::<Vec<_>>().join(if delim == b'\t' { "\t" } else { "," }),
+            Some(i) if i < rec.len() => rec
+                .iter()
+                .skip(i)
+                .collect::<Vec<_>>()
+                .join(if delim == b'\t' { "\t" } else { "," }),
             _ => String::new(),
         };
         let raw_ts = get(di);
-        out.push(Rec { line: rec.position().map(|p| p.line() as u32).unwrap_or(1), ts: norm_ts(&raw_ts), raw_ts, level: level_name(&get(li)), source: get(si), id: get(ii), message });
+        out.push(Rec {
+            line: rec.position().map(|p| p.line() as u32).unwrap_or(1),
+            ts: norm_ts(&raw_ts),
+            raw_ts,
+            level: level_name(&get(li)),
+            source: get(si),
+            id: get(ii),
+            message,
+        });
     }
     out
 }
@@ -180,14 +251,19 @@ fn parse_blocks(f: &SourceFile) -> Vec<Rec> {
     for (i, raw) in f.text.lines().enumerate() {
         let line = raw.trim_end();
         let t = line.trim_start();
-        let starts_event = t.starts_with("Log Name:") || (t.starts_with("Event[") && t.ends_with("]:"));
+        let starts_event =
+            t.starts_with("Log Name:") || (t.starts_with("Event[") && t.ends_with("]:"));
         if starts_event {
             if let Some(r) = cur.take() {
                 if !r.id.is_empty() || !r.message.is_empty() {
                     out.push(r);
                 }
             }
-            cur = Some(Rec { line: i as u32 + 1, level: "Information".into(), ..Default::default() });
+            cur = Some(Rec {
+                line: i as u32 + 1,
+                level: "Information".into(),
+                ..Default::default()
+            });
             in_desc = false;
             if t.starts_with("Event[") {
                 continue;
@@ -242,11 +318,21 @@ fn parse_format_list(f: &SourceFile) -> Vec<Rec> {
                 if let Some(r) = cur.take() {
                     out.push(r);
                 }
-                cur = Some(Rec { line: i as u32 + 1, raw_ts: v.into(), ts: norm_ts(v), level: "Information".into(), ..Default::default() });
+                cur = Some(Rec {
+                    line: i as u32 + 1,
+                    raw_ts: v.into(),
+                    ts: norm_ts(v),
+                    level: "Information".into(),
+                    ..Default::default()
+                });
                 in_msg = false;
             }
             Some((k, v)) if !k.contains(' ') && !k.is_empty() && raw.starts_with(k) => {
-                let r = cur.get_or_insert_with(|| Rec { line: i as u32 + 1, level: "Information".into(), ..Default::default() });
+                let r = cur.get_or_insert_with(|| Rec {
+                    line: i as u32 + 1,
+                    level: "Information".into(),
+                    ..Default::default()
+                });
                 in_msg = false;
                 match k {
                     "ProviderName" => r.source = v.into(),
@@ -277,23 +363,53 @@ fn parse_format_list(f: &SourceFile) -> Vec<Rec> {
 
 fn parse_xml(f: &SourceFile) -> Vec<Rec> {
     static EVENT: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?s)<Event\b.*?</Event>").unwrap());
-    static PROV: Lazy<Regex> = Lazy::new(|| Regex::new(r#"<Provider\s+Name=['"]([^'"]+)['"]"#).unwrap());
+    static PROV: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r#"<Provider\s+Name=['"]([^'"]+)['"]"#).unwrap());
     static ID: Lazy<Regex> = Lazy::new(|| Regex::new(r"<EventID[^>]*>(\d+)</EventID>").unwrap());
     static LVL: Lazy<Regex> = Lazy::new(|| Regex::new(r"<Level>(\d+)</Level>").unwrap());
-    static TIME: Lazy<Regex> = Lazy::new(|| Regex::new(r#"<TimeCreated\s+SystemTime=['"]([^'"]+)['"]"#).unwrap());
+    static TIME: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r#"<TimeCreated\s+SystemTime=['"]([^'"]+)['"]"#).unwrap());
     static MSG: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?s)<Message>(.*?)</Message>").unwrap());
-    static DATA: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?s)<Data(?:\s+Name=['"]([^'"]+)['"])?>(.*?)</Data>"#).unwrap());
+    static DATA: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r#"(?s)<Data(?:\s+Name=['"]([^'"]+)['"])?>(.*?)</Data>"#).unwrap());
     let mut out = vec![];
     for m in EVENT.find_iter(&f.text).take(100_000) {
         let x = m.as_str();
-        let message = MSG.captures(x).map(|c| c[1].to_string()).unwrap_or_else(|| DATA.captures_iter(x).map(|c| format!("{}{}", c.get(1).map(|n| format!("{}: ", n.as_str())).unwrap_or_default(), &c[2])).collect::<Vec<_>>().join("\n"));
-        let raw_ts = TIME.captures(x).map(|c| c[1].to_string()).unwrap_or_default();
+        let message = MSG
+            .captures(x)
+            .map(|c| c[1].to_string())
+            .unwrap_or_else(|| {
+                DATA.captures_iter(x)
+                    .map(|c| {
+                        format!(
+                            "{}{}",
+                            c.get(1)
+                                .map(|n| format!("{}: ", n.as_str()))
+                                .unwrap_or_default(),
+                            &c[2]
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+        let raw_ts = TIME
+            .captures(x)
+            .map(|c| c[1].to_string())
+            .unwrap_or_default();
         out.push(Rec {
             line: f.pos(m.start()).0,
             ts: norm_ts(&raw_ts),
             raw_ts,
-            level: level_name(LVL.captures(x).map(|c| c[1].to_string()).as_deref().unwrap_or("4")),
-            source: PROV.captures(x).map(|c| c[1].to_string()).unwrap_or_default(),
+            level: level_name(
+                LVL.captures(x)
+                    .map(|c| c[1].to_string())
+                    .as_deref()
+                    .unwrap_or("4"),
+            ),
+            source: PROV
+                .captures(x)
+                .map(|c| c[1].to_string())
+                .unwrap_or_default(),
             id: ID.captures(x).map(|c| c[1].to_string()).unwrap_or_default(),
             message: xml_unescape(&message),
         });
@@ -302,7 +418,11 @@ fn parse_xml(f: &SourceFile) -> Vec<Rec> {
 }
 
 fn xml_unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 /// Pick the most specific Windows entry for a record (crash events prefer the exception code).
@@ -335,15 +455,21 @@ fn events(f: &SourceFile, recs: Vec<Rec>, fmt: Format) -> Vec<Finding> {
             }
         }
     }
-    static FAULT_MOD: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)Faulting module name: ([^,\r\n]+)").unwrap());
-    static FAULT_APP: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)Faulting application name: ([^,\r\n]+)").unwrap());
-    static EXC_INFO: Lazy<Regex> = Lazy::new(|| Regex::new(r"(?i)Exception Info: ([\w.]+(?:Exception|Error))").unwrap());
+    static FAULT_MOD: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(?i)Faulting module name: ([^,\r\n]+)").unwrap());
+    static FAULT_APP: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(?i)Faulting application name: ([^,\r\n]+)").unwrap());
+    static EXC_INFO: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(?i)Exception Info: ([\w.]+(?:Exception|Error))").unwrap());
     for (seq, (_, members)) in groups.iter().enumerate().take(400) {
         let r = &recs[members[0]];
         let last = &recs[*members.last().unwrap()];
         let text = format!("{} {} {}\n{}", r.source, r.id, r.level, r.message);
         let (win, event_entry) = win_for(&text);
-        let noteworthy = matches!(r.level.as_str(), "Critical" | "Error" | "Warning" | "Audit Failure") || win.is_some_and(|w| w.severity >= Severity::Medium);
+        let noteworthy = matches!(
+            r.level.as_str(),
+            "Critical" | "Error" | "Warning" | "Audit Failure"
+        ) || win.is_some_and(|w| w.severity >= Severity::Medium);
         if !noteworthy {
             continue;
         }
@@ -357,18 +483,98 @@ fn events(f: &SourceFile, recs: Vec<Rec>, fmt: Format) -> Vec<Finding> {
         let sev = match win {
             Some(w) if w.severity == Severity::Info => Severity::Info,
             Some(w) => w.severity.max(level_sev.min(Severity::High)),
-            None => sigs.iter().map(|s| s.severity).max().map(|s| s.max(level_sev)).unwrap_or(level_sev).min(if r.level == "Warning" { Severity::Medium } else { Severity::Critical }),
+            None => sigs
+                .iter()
+                .map(|s| s.severity)
+                .max()
+                .map(|s| s.max(level_sev))
+                .unwrap_or(level_sev)
+                .min(if r.level == "Warning" {
+                    Severity::Medium
+                } else {
+                    Severity::Critical
+                }),
         };
-        let first_line: String = r.message.lines().next().unwrap_or("").chars().take(150).collect();
+        let first_line: String = r
+            .message
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(150)
+            .collect();
         let count = members.len();
-        let base_title = format!("{} {}{}", if r.source.is_empty() { "Event" } else { r.source.trim_start_matches("Microsoft-Windows-") }, if r.id.is_empty() { String::new() } else { format!("{}: ", r.id) }, redact::redact(&first_line));
-        let title = format!("{}{}", win.map(|w| format!("{} — ", w.headline())).unwrap_or_default(), base_title);
-        let title = if count > 1 { format!("{} (×{})", title, count) } else { title };
-        let rule = win.map(|w| format!("log.win.{}", w.id)).unwrap_or_else(|| format!("evt.{}.{}", r.source.to_ascii_lowercase().replace([' ', '/'], "-"), if r.id.is_empty() { "x" } else { &r.id }));
-        let mut fd = Finding::new(&rule, "log", Category::Runtime, sev, if win.is_some() || !sigs.is_empty() { Confidence::High } else { Confidence::Medium }, title, &f.path, r.line, 1);
-        fd.code_context = redact::redact(&r.message.lines().take(14).collect::<Vec<_>>().join("\n"));
-        fd = fd.evidence(Evidence::at("occurrences", format!("{} occurrence(s); first at {}, last at {}", count, if r.raw_ts.is_empty() { "?" } else { &r.raw_ts }, if last.raw_ts.is_empty() { "?" } else { &last.raw_ts }), &f.path, r.line));
-        fd = fd.evidence(Evidence::new("event", format!("Source: {} · Event ID: {} · Level: {}", r.source, r.id, r.level)));
+        let base_title = format!(
+            "{} {}{}",
+            if r.source.is_empty() {
+                "Event"
+            } else {
+                r.source.trim_start_matches("Microsoft-Windows-")
+            },
+            if r.id.is_empty() {
+                String::new()
+            } else {
+                format!("{}: ", r.id)
+            },
+            redact::redact(&first_line)
+        );
+        let title = format!(
+            "{}{}",
+            win.map(|w| format!("{} — ", w.headline()))
+                .unwrap_or_default(),
+            base_title
+        );
+        let title = if count > 1 {
+            format!("{} (×{})", title, count)
+        } else {
+            title
+        };
+        let rule = win.map(|w| format!("log.win.{}", w.id)).unwrap_or_else(|| {
+            format!(
+                "evt.{}.{}",
+                r.source.to_ascii_lowercase().replace([' ', '/'], "-"),
+                if r.id.is_empty() { "x" } else { &r.id }
+            )
+        });
+        let mut fd = Finding::new(
+            &rule,
+            "log",
+            Category::Runtime,
+            sev,
+            if win.is_some() || !sigs.is_empty() {
+                Confidence::High
+            } else {
+                Confidence::Medium
+            },
+            title,
+            &f.path,
+            r.line,
+            1,
+        );
+        fd.code_context =
+            redact::redact(&r.message.lines().take(14).collect::<Vec<_>>().join("\n"));
+        fd = fd.evidence(Evidence::at(
+            "occurrences",
+            format!(
+                "{} occurrence(s); first at {}, last at {}",
+                count,
+                if r.raw_ts.is_empty() { "?" } else { &r.raw_ts },
+                if last.raw_ts.is_empty() {
+                    "?"
+                } else {
+                    &last.raw_ts
+                }
+            ),
+            &f.path,
+            r.line,
+        ));
+        fd = fd.evidence(Evidence::new(
+            "event",
+            format!(
+                "Source: {} · Event ID: {} · Level: {}",
+                r.source, r.id, r.level
+            ),
+        ));
         if let Some(ts) = &r.ts {
             fd = fd.evidence(Evidence::new("first_seen", ts.clone()));
         }
@@ -408,8 +614,17 @@ fn events(f: &SourceFile, recs: Vec<Rec>, fmt: Format) -> Vec<Finding> {
                 if !extra.is_empty() {
                     expl = format!("{} Details from the event: {}.", expl, extra.join("; "));
                 }
-                fd = fd.explain(expl).cause(w.name, w.causes).recommend(w.steps[0]).steps(w.steps.iter().copied());
-                fd.impact = sigs.first().map(|s| s.impact.to_string()).unwrap_or_else(|| "See the explanation; the affected component is named in the event.".into());
+                fd = fd
+                    .explain(expl)
+                    .cause(w.name, w.causes)
+                    .recommend(w.steps[0])
+                    .steps(w.steps.iter().copied());
+                fd.impact = sigs
+                    .first()
+                    .map(|s| s.impact.to_string())
+                    .unwrap_or_else(|| {
+                        "See the explanation; the affected component is named in the event.".into()
+                    });
             }
             None => {
                 fd = match sigs.first() {
@@ -423,7 +638,11 @@ fn events(f: &SourceFile, recs: Vec<Rec>, fmt: Format) -> Vec<Finding> {
         out.push(fd.with_id());
     }
     let total = recs.len();
-    let summary = levels.iter().map(|(k, v)| format!("{}={}", k, v)).collect::<Vec<_>>().join(", ");
+    let summary = levels
+        .iter()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect::<Vec<_>>()
+        .join(", ");
     let fmt_name = match fmt {
         Format::Delimited(b'\t') => "Event Viewer text export (tab-separated)",
         Format::Delimited(_) => "Event Viewer CSV export",
@@ -432,7 +651,32 @@ fn events(f: &SourceFile, recs: Vec<Rec>, fmt: Format) -> Vec<Finding> {
         Format::Xml => "Event Log XML",
         Format::W3c => "W3C",
     };
-    out.push(Finding::new("log.summary", "log", Category::Runtime, Severity::Info, Confidence::Verified, format!("Windows event log: {} events in {} distinct groups ({})", total, groups.len(), fmt_name), &f.path, 1, 1).explain(format!("Levels: {}.", if summary.is_empty() { "none".into() } else { summary })));
+    out.push(
+        Finding::new(
+            "log.summary",
+            "log",
+            Category::Runtime,
+            Severity::Info,
+            Confidence::Verified,
+            format!(
+                "Windows event log: {} events in {} distinct groups ({})",
+                total,
+                groups.len(),
+                fmt_name
+            ),
+            &f.path,
+            1,
+            1,
+        )
+        .explain(format!(
+            "Levels: {}.",
+            if summary.is_empty() {
+                "none".into()
+            } else {
+                summary
+            }
+        )),
+    );
     out
 }
 
@@ -441,26 +685,47 @@ fn events(f: &SourceFile, recs: Vec<Rec>, fmt: Format) -> Vec<Finding> {
 fn iis_status_text(status: u32, sub: u32) -> (&'static str, Option<&'static str>) {
     match (status, sub) {
         (500, 19) => ("Configuration data is invalid", Some("iis.500_19")),
-        (500, 21) => ("Module not recognized (ASP.NET Core Module / Hosting Bundle missing)", Some("iis.500_21")),
+        (500, 21) => (
+            "Module not recognized (ASP.NET Core Module / Hosting Bundle missing)",
+            Some("iis.500_21"),
+        ),
         (500, 30) => ("ASP.NET Core app failed to start", Some("iis.500_30")),
         (500, 31) => ("Failed to load ASP.NET Core runtime", Some("iis.500_31")),
-        (500, 32) => ("ANCM failed to load: application bitness does not match the worker process", None),
+        (500, 32) => (
+            "ANCM failed to load: application bitness does not match the worker process",
+            None,
+        ),
         (500, 33) => ("ANCM request handler load failure", None),
         (500, 34) => ("ANCM mixed hosting models not supported", None),
-        (500, 35) => ("ANCM multiple in-process applications in the same process", None),
+        (500, 35) => (
+            "ANCM multiple in-process applications in the same process",
+            None,
+        ),
         (500, 37) => ("ANCM failed to start within the startup time limit", None),
         (500, 13) => ("Web server is too busy", None),
         (500, 100) => ("Internal ASP error", None),
-        (500, _) => ("Internal server error (unhandled application exception or module error)", None),
-        (502, 3) => ("Bad gateway: the backend (ARR/ANCM out-of-process) timed out or reset the connection", None),
+        (500, _) => (
+            "Internal server error (unhandled application exception or module error)",
+            None,
+        ),
+        (502, 3) => (
+            "Bad gateway: the backend (ARR/ANCM out-of-process) timed out or reset the connection",
+            None,
+        ),
         (502, 5) => ("ANCM out-of-process startup failure", Some("iis.502_5")),
         (502, _) => ("Bad gateway", None),
-        (503, 0) => ("Application pool unavailable (stopped or rapid-fail protection)", Some("iis.503")),
+        (503, 0) => (
+            "Application pool unavailable (stopped or rapid-fail protection)",
+            Some("iis.503"),
+        ),
         (503, 2) => ("Concurrent request limit exceeded", None),
         (503, _) => ("Service unavailable", Some("iis.503")),
         (504, _) => ("Gateway timeout", None),
         (401, 1) => ("Logon failed (wrong credentials)", None),
-        (401, 2) => ("Logon failed due to server configuration (no enabled authentication method)", None),
+        (401, 2) => (
+            "Logon failed due to server configuration (no enabled authentication method)",
+            None,
+        ),
         (401, 3) => ("Unauthorized due to ACL on the resource", None),
         (401, _) => ("Unauthorized", None),
         (403, 14) => ("Directory listing denied", Some("iis.403_14")),
@@ -490,7 +755,8 @@ fn win32_text(code: u32) -> &'static str {
 
 fn w3c(f: &SourceFile) -> Vec<Finding> {
     let mut fields: Vec<String> = vec![];
-    let mut combos: BTreeMap<(u32, u32, u32), (usize, u32, String, HashMap<String, usize>)> = BTreeMap::new();
+    let mut combos: BTreeMap<(u32, u32, u32), (usize, u32, String, HashMap<String, usize>)> =
+        BTreeMap::new();
     let mut total = 0usize;
     let mut status_counts: BTreeMap<u32, usize> = BTreeMap::new();
     let mut slow: Vec<(u64, u32, String)> = vec![];
@@ -504,12 +770,24 @@ fn w3c(f: &SourceFile) -> Vec<Finding> {
             continue;
         }
         let cols: Vec<&str> = line.split_whitespace().collect();
-        let get = |n: &str| fields.iter().position(|x| x == n).and_then(|i| cols.get(i)).copied();
-        let Some(status) = get("sc-status").and_then(|s| s.parse::<u32>().ok()) else { continue };
+        let get = |n: &str| {
+            fields
+                .iter()
+                .position(|x| x == n)
+                .and_then(|i| cols.get(i))
+                .copied()
+        };
+        let Some(status) = get("sc-status").and_then(|s| s.parse::<u32>().ok()) else {
+            continue;
+        };
         total += 1;
         *status_counts.entry(status).or_default() += 1;
-        let sub = get("sc-substatus").and_then(|s| s.parse().ok()).unwrap_or(0);
-        let w32 = get("sc-win32-status").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let sub = get("sc-substatus")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let w32 = get("sc-win32-status")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
         let uri = get("cs-uri-stem").unwrap_or("-").to_string();
         let ts = match (get("date"), get("time")) {
             (Some(d), Some(t)) => Some(format!("{} {}", d, t)),
@@ -524,7 +802,12 @@ fn w3c(f: &SourceFile) -> Vec<Finding> {
             }
         }
         if status >= 500 || status == 401 || status == 403 {
-            let e = combos.entry((status, sub, w32)).or_insert((0, i as u32 + 1, ts.clone().unwrap_or_default(), HashMap::new()));
+            let e = combos.entry((status, sub, w32)).or_insert((
+                0,
+                i as u32 + 1,
+                ts.clone().unwrap_or_default(),
+                HashMap::new(),
+            ));
             e.0 += 1;
             *e.3.entry(uri).or_default() += 1;
         }
@@ -532,14 +815,68 @@ fn w3c(f: &SourceFile) -> Vec<Finding> {
     let mut out = vec![];
     for ((status, sub, w32), (n, line, ts, uris)) in &combos {
         let (desc, entry) = iis_status_text(*status, *sub);
-        let w = entry.and_then(wincodes::get).or_else(|| if *w32 != 0 { wincodes::find(&format!("0x{:08X}", 0x8007_0000u32 | w32)).into_iter().next() } else { None });
+        let w = entry.and_then(wincodes::get).or_else(|| {
+            if *w32 != 0 {
+                wincodes::find(&format!("0x{:08X}", 0x8007_0000u32 | w32))
+                    .into_iter()
+                    .next()
+            } else {
+                None
+            }
+        });
         let mut top: Vec<(&String, &usize)> = uris.iter().collect();
         top.sort_by(|a, b| b.1.cmp(a.1));
-        let sev = if *status >= 500 { if *n >= 10 { Severity::High } else { Severity::Medium } } else if *n >= 20 { Severity::Medium } else { Severity::Low };
-        let code = if *sub != 0 { format!("{}.{}", status, sub) } else { status.to_string() };
-        let mut fd = Finding::new(&format!("iis.status.{}", code), "log", Category::Runtime, sev, Confidence::High, format!("IIS: HTTP {} {} — {} request(s){}", code, desc, n, if *w32 != 0 { format!(", win32 {} ({})", w32, win32_text(*w32)) } else { String::new() }), &f.path, *line, 1)
-            .evidence(Evidence::at("occurrences", format!("{} request(s); first at {}", n, ts), &f.path, *line))
-            .evidence(Evidence::new("top_urls", top.iter().take(5).map(|(u, c)| format!("{} ×{}", u, c)).collect::<Vec<_>>().join(", ")));
+        let sev = if *status >= 500 {
+            if *n >= 10 {
+                Severity::High
+            } else {
+                Severity::Medium
+            }
+        } else if *n >= 20 {
+            Severity::Medium
+        } else {
+            Severity::Low
+        };
+        let code = if *sub != 0 {
+            format!("{}.{}", status, sub)
+        } else {
+            status.to_string()
+        };
+        let mut fd = Finding::new(
+            &format!("iis.status.{}", code),
+            "log",
+            Category::Runtime,
+            sev,
+            Confidence::High,
+            format!(
+                "IIS: HTTP {} {} — {} request(s){}",
+                code,
+                desc,
+                n,
+                if *w32 != 0 {
+                    format!(", win32 {} ({})", w32, win32_text(*w32))
+                } else {
+                    String::new()
+                }
+            ),
+            &f.path,
+            *line,
+            1,
+        )
+        .evidence(Evidence::at(
+            "occurrences",
+            format!("{} request(s); first at {}", n, ts),
+            &f.path,
+            *line,
+        ))
+        .evidence(Evidence::new(
+            "top_urls",
+            top.iter()
+                .take(5)
+                .map(|(u, c)| format!("{} ×{}", u, c))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ));
         if !ts.is_empty() {
             fd = fd.evidence(Evidence::new("first_seen", ts.clone()));
         }
@@ -573,8 +910,28 @@ fn w3c(f: &SourceFile) -> Vec<Finding> {
             .recommend("Profile the slowest URLs; check database queries and external calls they make.")
             .steps(["Group the slow requests by URL (the slowest is shown).", "Check whether they coincide with 5xx errors or database warnings.", "Use Application Insights/MiniProfiler or SQL Server Query Store to find the slow dependency."]));
     }
-    let dist = status_counts.iter().map(|(k, v)| format!("{}={}", k, v)).collect::<Vec<_>>().join(", ");
-    out.push(Finding::new("log.summary", "log", Category::Runtime, Severity::Info, Confidence::Verified, format!("IIS access log: {} requests", total), &f.path, 1, 1).explain(format!("Status codes: {}.", if dist.is_empty() { "none".into() } else { dist })));
+    let dist = status_counts
+        .iter()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect::<Vec<_>>()
+        .join(", ");
+    out.push(
+        Finding::new(
+            "log.summary",
+            "log",
+            Category::Runtime,
+            Severity::Info,
+            Confidence::Verified,
+            format!("IIS access log: {} requests", total),
+            &f.path,
+            1,
+            1,
+        )
+        .explain(format!(
+            "Status codes: {}.",
+            if dist.is_empty() { "none".into() } else { dist }
+        )),
+    );
     out
 }
 
@@ -583,42 +940,80 @@ mod tests {
     use super::*;
     fn run(name: &str, t: &str) -> Vec<Finding> {
         let f = SourceFile::from_text(name, t, None);
-        assert!(EventLogAnalyzer.supports(&f), "{} not supported (kind {:?})", name, f.kind);
+        assert!(
+            EventLogAnalyzer.supports(&f),
+            "{} not supported (kind {:?})",
+            name,
+            f.kind
+        );
         EventLogAnalyzer.analyze(&f)
     }
     #[test]
     fn event_viewer_csv_newest_first() {
         let t = "Level,Date and Time,Source,Event ID,Task Category\nError,11/30/2026 9:15:00 AM,Application Error,1000,(100),\"Faulting application name: shop.exe, version: 1.0.0.0\nFaulting module name: ntdll.dll, version: 10.0\nException code: 0xc0000374\"\nError,11/30/2026 9:10:00 AM,Disk,7,None,\"The device, \\Device\\Harddisk0\\DR0, has a bad block.\"\nInformation,11/30/2026 9:00:00 AM,Service Control Manager,7036,None,The Print Spooler service entered the running state.\n";
         let r = run("app.csv", t);
-        let crash = r.iter().find(|f| f.rule_id == "log.win.ntstatus.heap_corruption").expect("crash");
+        let crash = r
+            .iter()
+            .find(|f| f.rule_id == "log.win.ntstatus.heap_corruption")
+            .expect("crash");
         assert!(crash.evidence.iter().any(|e| e.text.contains("ntdll.dll")));
-        let disk = r.iter().find(|f| f.rule_id == "log.win.event.disk_bad_block").expect("disk");
+        let disk = r
+            .iter()
+            .find(|f| f.rule_id == "log.win.event.disk_bad_block")
+            .expect("disk");
         assert_eq!(disk.severity, Severity::Critical);
-        assert!(!r.iter().any(|f| f.title.contains("7036")), "information events are not findings");
-        let seq = |f: &Finding| f.evidence.iter().find(|e| e.kind == "seq").unwrap().text.clone();
+        assert!(
+            !r.iter().any(|f| f.title.contains("7036")),
+            "information events are not findings"
+        );
+        let seq = |f: &Finding| {
+            f.evidence
+                .iter()
+                .find(|e| e.kind == "seq")
+                .unwrap()
+                .text
+                .clone()
+        };
         assert!(seq(disk) < seq(crash), "disk event happened first");
     }
     #[test]
     fn wevtutil_text_and_dcom_is_benign() {
         let t = "Event[0]:\n  Log Name: System\n  Source: Microsoft-Windows-Kernel-Power\n  Date: 2026-11-30T09:12:41.551\n  Event ID: 41\n  Level: Critical\n  Description: \nThe system has rebooted without cleanly shutting down first.\n\nEvent[1]:\n  Log Name: System\n  Source: Microsoft-Windows-DistributedCOM\n  Date: 2026-11-30T09:13:00.000\n  Event ID: 10016\n  Level: Error\n  Description: \nThe application-specific permission settings do not grant Local Activation permission for the COM Server application\n";
         let r = run("system.txt", t);
-        assert!(r.iter().any(|f| f.rule_id == "log.win.event.kernel_power_41" && f.severity == Severity::Critical));
-        assert!(r.iter().any(|f| f.rule_id == "log.win.event.dcom_10016" && f.severity == Severity::Info));
+        assert!(r
+            .iter()
+            .any(|f| f.rule_id == "log.win.event.kernel_power_41"
+                && f.severity == Severity::Critical));
+        assert!(r
+            .iter()
+            .any(|f| f.rule_id == "log.win.event.dcom_10016" && f.severity == Severity::Info));
     }
     #[test]
     fn iis_w3c() {
         let t = "#Software: Microsoft Internet Information Services 10.0\n#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) sc-status sc-substatus sc-win32-status time-taken\n2026-11-30 09:00:01 10.0.0.1 GET /api/orders - 443 - 10.0.0.9 Mozilla/5.0 500 30 0 15\n2026-11-30 09:00:02 10.0.0.1 GET /api/orders - 443 - 10.0.0.9 Mozilla/5.0 500 30 0 12\n2026-11-30 09:00:03 10.0.0.1 GET / - 443 - 10.0.0.9 Mozilla/5.0 200 0 0 7200\n";
         let r = run("u_ex261130.log", t);
-        let f = r.iter().find(|f| f.rule_id == "iis.status.500.30").expect("500.30");
+        let f = r
+            .iter()
+            .find(|f| f.rule_id == "iis.status.500.30")
+            .expect("500.30");
         assert!(f.title.contains("failed to start"));
         assert!(!f.fix_steps.is_empty());
         assert!(r.iter().any(|f| f.rule_id == "iis.slow_requests"));
     }
     #[test]
     fn timestamps() {
-        assert_eq!(norm_ts("11/30/2026 9:12:41 PM").unwrap(), "2026-11-30 21:12:41");
-        assert_eq!(norm_ts("30.11.2026 09:12:41").unwrap(), "2026-11-30 09:12:41");
-        assert_eq!(norm_ts("2026-11-30T09:12:41.5513Z").unwrap(), "2026-11-30 09:12:41");
+        assert_eq!(
+            norm_ts("11/30/2026 9:12:41 PM").unwrap(),
+            "2026-11-30 21:12:41"
+        );
+        assert_eq!(
+            norm_ts("30.11.2026 09:12:41").unwrap(),
+            "2026-11-30 09:12:41"
+        );
+        assert_eq!(
+            norm_ts("2026-11-30T09:12:41.5513Z").unwrap(),
+            "2026-11-30 09:12:41"
+        );
         assert!(norm_ts("1405/09/09 10:00:00").is_none());
     }
 }

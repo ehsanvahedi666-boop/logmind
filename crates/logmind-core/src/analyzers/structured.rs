@@ -6,8 +6,28 @@ use crate::input::SourceFile;
 use crate::model::*;
 use std::collections::{HashMap, HashSet};
 
-fn syntax(rule: &str, analyzer: &str, title: String, file: &SourceFile, line: u32, col: u32) -> Finding {
-    with_ctx(Finding::new(rule, analyzer, Category::Syntax, Severity::High, Confidence::Verified, title, &file.path, line.max(1), col.max(1)), file)
+fn syntax(
+    rule: &str,
+    analyzer: &str,
+    title: String,
+    file: &SourceFile,
+    line: u32,
+    col: u32,
+) -> Finding {
+    with_ctx(
+        Finding::new(
+            rule,
+            analyzer,
+            Category::Syntax,
+            Severity::High,
+            Confidence::Verified,
+            title,
+            &file.path,
+            line.max(1),
+            col.max(1),
+        ),
+        file,
+    )
 }
 
 // ───────────────────────────────── JSON ─────────────────────────────────
@@ -30,7 +50,11 @@ impl Analyzer for JsonAnalyzer {
         use super::json_doctor::{self, Dialect};
         let dialect = json_doctor::dialect_for(&f.path);
         let lenient = dialect != Dialect::Strict;
-        let text = if lenient { strip_json_comments(&f.text) } else { f.text.clone() };
+        let text = if lenient {
+            strip_json_comments(&f.text)
+        } else {
+            f.text.clone()
+        };
         let strict = serde_json::from_str::<serde_json::Value>(&text);
         if let Err(e) = &strict {
             if e.to_string().contains("recursion limit") {
@@ -47,13 +71,40 @@ impl Analyzer for JsonAnalyzer {
         let mut diags = dx.diags;
         if !dx.comments.is_empty() && !lenient {
             let (cs, ce) = dx.comments[0];
-            let edits: Vec<TextEdit> = dx.comments.iter().map(|&(s, e)| {
-                // Remove the whole line when the comment is the only thing on it.
-                let ls = f.text[..s].rfind('\n').map(|x| x + 1).unwrap_or(0);
-                let le = f.text[e..].find('\n').map(|x| e + x + 1).unwrap_or(f.text.len());
-                if f.text[ls..s].trim().is_empty() && f.text[e..le].trim().is_empty() { TextEdit { start: ls, end: le, replacement: String::new() } } else { TextEdit { start: s, end: e, replacement: String::new() } }
-            }).collect();
-            let mut d = json_doctor_diag("json.comment", format!("Comments are not allowed in JSON ({} comment(s))", dx.comments.len()), cs, ce);
+            let edits: Vec<TextEdit> = dx
+                .comments
+                .iter()
+                .map(|&(s, e)| {
+                    // Remove the whole line when the comment is the only thing on it.
+                    let ls = f.text[..s].rfind('\n').map(|x| x + 1).unwrap_or(0);
+                    let le = f.text[e..]
+                        .find('\n')
+                        .map(|x| e + x + 1)
+                        .unwrap_or(f.text.len());
+                    if f.text[ls..s].trim().is_empty() && f.text[e..le].trim().is_empty() {
+                        TextEdit {
+                            start: ls,
+                            end: le,
+                            replacement: String::new(),
+                        }
+                    } else {
+                        TextEdit {
+                            start: s,
+                            end: e,
+                            replacement: String::new(),
+                        }
+                    }
+                })
+                .collect();
+            let mut d = json_doctor_diag(
+                "json.comment",
+                format!(
+                    "Comments are not allowed in JSON ({} comment(s))",
+                    dx.comments.len()
+                ),
+                cs,
+                ce,
+            );
             d.explanation = "Standard JSON has no comment syntax. // and /* */ comments are accepted only by JSONC consumers (VS Code settings, tsconfig, .NET appsettings). npm, Python's json, Node's JSON.parse, PowerShell 5.1 ConvertFrom-Json and most web APIs reject the file.".into();
             d.cause = "Comments were added to document the configuration, or the file was copied from a JSONC file.".into();
             d.fix_text = "Remove the comments, or keep them by renaming the file to .jsonc if (and only if) its consumer supports JSONC.".into();
@@ -70,15 +121,29 @@ impl Analyzer for JsonAnalyzer {
                 d.explanation = format!("{} This file's consumer ({}) tolerates trailing commas, but other tools that read the same file (formatters, linters, deployment scripts, other languages) may not.", d.explanation, if dialect == Dialect::DotNet { ".NET configuration" } else { "a JSONC reader" });
             }
         }
-        let fatal: Vec<&json_doctor::Diag> = diags.iter().filter(|d| !d.tolerated && d.rule != "json.windows_path_escape_trap").collect();
+        let fatal: Vec<&json_doctor::Diag> = diags
+            .iter()
+            .filter(|d| !d.tolerated && d.rule != "json.windows_path_escape_trap")
+            .collect();
         // The diagnosis closest before serde's error position is the one the parser actually hit.
-        let err_off = strict.as_ref().err().map(|e| f.offset(e.line() as u32, e.column() as u32));
-        let verified_start = err_off.and_then(|eo| fatal.iter().filter(|d| d.start <= eo).map(|d| d.start).max());
+        let err_off = strict
+            .as_ref()
+            .err()
+            .map(|e| f.offset(e.line() as u32, e.column() as u32));
+        let verified_start = err_off.and_then(|eo| {
+            fatal
+                .iter()
+                .filter(|d| d.start <= eo)
+                .map(|d| d.start)
+                .max()
+        });
         let matched = verified_start.is_some();
         for d in &diags {
             let (l, c) = f.pos(d.start);
             let (el, ec) = f.pos(d.end);
-            let verified = Some(d.start) == verified_start && !d.tolerated && d.rule != "json.windows_path_escape_trap";
+            let verified = Some(d.start) == verified_start
+                && !d.tolerated
+                && d.rule != "json.windows_path_escape_trap";
             let (sev, conf, cat) = if d.tolerated {
                 (Severity::Low, Confidence::Verified, Category::Style)
             } else if d.rule == "json.windows_path_escape_trap" {
@@ -86,7 +151,15 @@ impl Analyzer for JsonAnalyzer {
             } else if strict.is_ok() && !lenient {
                 (Severity::Medium, Confidence::High, Category::Syntax)
             } else {
-                (Severity::High, if verified { Confidence::Verified } else { Confidence::High }, Category::Syntax)
+                (
+                    Severity::High,
+                    if verified {
+                        Confidence::Verified
+                    } else {
+                        Confidence::High
+                    },
+                    Category::Syntax,
+                )
             };
             let mut fd = Finding::new(d.rule, "json", cat, sev, conf, d.title.clone(), &f.path, l, c)
                 .end(el, ec)
@@ -96,9 +169,17 @@ impl Analyzer for JsonAnalyzer {
                 .recommend(d.fix_text.clone())
                 .steps(d.steps.clone());
             if !d.edits.is_empty() {
-                fd = fd.fix(FixProposal::new(d.fix_description.clone(), d.edits.clone(), d.side_effects.clone()));
+                fd = fd.fix(FixProposal::new(
+                    d.fix_description.clone(),
+                    d.edits.clone(),
+                    d.side_effects.clone(),
+                ));
             }
-            if !verified && !d.tolerated && d.rule != "json.windows_path_escape_trap" && strict.is_err() {
+            if !verified
+                && !d.tolerated
+                && d.rule != "json.windows_path_escape_trap"
+                && strict.is_err()
+            {
                 fd = fd.evidence(Evidence::new("tolerant_scan", "Found by LogMind's error-tolerant scan after the parser's first error; confirm after fixing earlier problems."));
             }
             out.push(with_ctx(fd.with_id(), f));
@@ -120,7 +201,10 @@ impl Analyzer for JsonAnalyzer {
             }
             Err(_) => {}
         }
-        let fixable: Vec<&json_doctor::Diag> = diags.iter().filter(|d| !d.edits.is_empty() && !d.tolerated).collect();
+        let fixable: Vec<&json_doctor::Diag> = diags
+            .iter()
+            .filter(|d| !d.edits.is_empty() && !d.tolerated)
+            .collect();
         if fixable.len() >= 2 {
             let owned: Vec<json_doctor::Diag> = fixable.iter().map(|d| (*d).clone()).collect();
             let edits = json_doctor::combined_edits(&owned);
@@ -134,8 +218,26 @@ impl Analyzer for JsonAnalyzer {
     }
 }
 
-fn json_doctor_diag(rule: &'static str, title: String, s: usize, e: usize) -> super::json_doctor::Diag {
-    super::json_doctor::Diag { rule, title, start: s, end: e, explanation: String::new(), cause: String::new(), fix_text: String::new(), steps: vec![], edits: vec![], fix_description: String::new(), side_effects: String::new(), tolerated: false }
+fn json_doctor_diag(
+    rule: &'static str,
+    title: String,
+    s: usize,
+    e: usize,
+) -> super::json_doctor::Diag {
+    super::json_doctor::Diag {
+        rule,
+        title,
+        start: s,
+        end: e,
+        explanation: String::new(),
+        cause: String::new(),
+        fix_text: String::new(),
+        steps: vec![],
+        edits: vec![],
+        fix_description: String::new(),
+        side_effects: String::new(),
+        tolerated: false,
+    }
 }
 
 fn strip_pos(msg: &str) -> String {
@@ -256,6 +358,57 @@ fn json_duplicate_keys(f: &SourceFile, text: &str) -> Vec<Finding> {
 
 pub struct YamlAnalyzer;
 
+/// Plain-language explanation of the most common YAML parser messages.
+fn yaml_hint(info: &str, f: &SourceFile, line: u32) -> (String, Vec<String>) {
+    let i = info.to_ascii_lowercase();
+    let prev = if line > 1 { f.line(line - 1) } else { "" };
+    let cur = f.line(line);
+    let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    if i.contains("mapping values are not allowed") {
+        return ("A value contains \": \" (colon followed by a space) — e.g. a Windows path, a URL with a port or a sentence — so YAML reads it as a new key.".into(), v(&["Put the whole value in quotes: key: \"text: with colon\" (use single quotes for Windows paths: 'C:\\Program Files\\App').", "If the line was meant to be a nested key, indent it under its parent with spaces."]));
+    }
+    if i.contains("did not find expected key")
+        || i.contains("did not find expected '-'")
+        || i.contains("while parsing a block mapping")
+    {
+        return ("The indentation of this line does not match its siblings, or a previous line has an unclosed quote/bracket.".into(), v(&["Align the line with the other keys of the same level using spaces only.", "Check the previous lines for a quote or [ { that is not closed."]));
+    }
+    if i.contains("found character that cannot start any token") {
+        let c = cur.trim_start().chars().next().unwrap_or(' ');
+        return (format!("A value starts with a character YAML reserves ({}). @ and ` are reserved, % starts a directive, and a tab is never allowed as indentation.", c.escape_default()), v(&["Quote the value: key: \"@value\".", "Replace tab indentation with spaces."]));
+    }
+    if i.contains("unknown escape") || i.contains("found unknown escape character") {
+        return ("A double-quoted string contains a backslash that is not a valid escape — usually a Windows path such as \"C:\\Users\\new\".".into(), v(&["Use single quotes for Windows paths: 'C:\\Users\\new' (no escaping inside single quotes).", "Or write the path with forward slashes: C:/Users/new — Windows accepts them."]));
+    }
+    if i.contains("did not find expected node content")
+        || i.contains("block sequence entries are not allowed")
+    {
+        return ("A list item (- ) is placed where a value was expected, typically on the same line as a key or mis-indented.".into(), v(&["Put list items on their own lines, indented under the key.", "Check that the key above ends with a colon."]));
+    }
+    if i.contains("end of the stream")
+        || i.contains("unexpected end")
+        || i.contains("found unexpected end")
+    {
+        return (
+            "The file ends while a quote, [ or { is still open.".into(),
+            v(&["Find the opening quote/bracket near the reported line and close it."]),
+        );
+    }
+    if prev.trim_end().ends_with(':') && !cur.starts_with(' ') && !cur.trim().is_empty() {
+        return (
+            "The line after a key ending in ':' is not indented.".into(),
+            v(&["Indent the nested content with two spaces."]),
+        );
+    }
+    (
+        String::new(),
+        v(&[
+            "Fix indentation/quoting at the indicated position.",
+            "Validate again; YAML reports only the first error.",
+        ]),
+    )
+}
+
 impl Analyzer for YamlAnalyzer {
     fn id(&self) -> &'static str {
         "yaml"
@@ -270,11 +423,18 @@ impl Analyzer for YamlAnalyzer {
         let mut first_tab = None;
         for l in 1..=f.line_count() {
             let line = f.line(l);
-            let indent: String = line.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+            let indent: String = line
+                .chars()
+                .take_while(|c| *c == ' ' || *c == '\t')
+                .collect();
             if indent.contains('\t') {
                 first_tab.get_or_insert(l);
                 let start = f.offset(l, 1);
-                tab_edits.push(TextEdit { start, end: start + indent.len(), replacement: indent.replace('\t', "  ") });
+                tab_edits.push(TextEdit {
+                    start,
+                    end: start + indent.len(),
+                    replacement: indent.replace('\t', "  "),
+                });
             }
         }
         if let Some(l) = first_tab {
@@ -296,7 +456,14 @@ impl Analyzer for YamlAnalyzer {
                     return out;
                 }
                 let m = e.marker();
-                out.push(syntax("yaml.duplicate_key", "yaml", format!("Invalid YAML: {}", e.info()), f, m.line() as u32, m.col() as u32 + 1));
+                out.push(syntax(
+                    "yaml.duplicate_key",
+                    "yaml",
+                    format!("Invalid YAML: {}", e.info()),
+                    f,
+                    m.line() as u32,
+                    m.col() as u32 + 1,
+                ));
             }
             Err(e) => {
                 let m = e.marker();
@@ -305,13 +472,15 @@ impl Analyzer for YamlAnalyzer {
                 if first_tab.is_some() && e.to_string().contains("tab") {
                     return out; // same issue, already reported with fix
                 }
+                let (hint, steps) = yaml_hint(e.info(), f, line);
                 out.push(
                     syntax("yaml.parse", "yaml", format!("Invalid YAML: {}", e.info()), f, line, col)
                         .evidence(Evidence::at("parser", e.to_string(), &f.path, line))
-                        .explain("The YAML parser could not continue at this position; content after it was not read.")
+                        .explain(format!("The YAML parser could not continue at this position; content after it was not read. {}", hint))
                         .cause(e.info().to_string(), "The document violates YAML syntax (often indentation or an unclosed quote/bracket).")
                         .impact("Tools reading this file (CI, Kubernetes, Docker Compose, application config) will fail.")
-                        .recommend("Fix indentation/quoting at the indicated position."),
+                        .recommend(steps[0].clone())
+                        .steps(steps),
                 );
             }
         }
@@ -343,7 +512,11 @@ fn yaml_duplicate_keys(f: &SourceFile) -> Vec<Finding> {
             continue;
         }
         let item = trimmed.starts_with("- ");
-        let (indent, body) = if item { (indent + 2, &trimmed[2..]) } else { (indent, trimmed) };
+        let (indent, body) = if item {
+            (indent + 2, &trimmed[2..])
+        } else {
+            (indent, trimmed)
+        };
         while stack.len() > 1 && stack.last().unwrap().0 > indent {
             stack.pop();
         }
@@ -351,7 +524,12 @@ fn yaml_duplicate_keys(f: &SourceFile) -> Vec<Finding> {
             stack.push((indent, HashMap::new()));
         }
         if let Some(c) = re.captures(body) {
-            let key = c.get(1).unwrap().as_str().trim_matches(['"', '\'']).to_string();
+            let key = c
+                .get(1)
+                .unwrap()
+                .as_str()
+                .trim_matches(['"', '\''])
+                .to_string();
             let top = stack.last_mut().unwrap();
             if let Some(prev) = top.1.get(&key) {
                 out.push(with_ctx(
@@ -375,7 +553,9 @@ fn yaml_duplicate_keys(f: &SourceFile) -> Vec<Finding> {
 }
 
 fn regex_lite_key() -> &'static regex::Regex {
-    static R: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r#"^("[^"]+"|'[^']+'|[A-Za-z0-9_.\-/]+)\s*:(\s.*|$)"#).unwrap());
+    static R: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+        regex::Regex::new(r#"^("[^"]+"|'[^']+'|[A-Za-z0-9_.\-/]+)\s*:(\s.*|$)"#).unwrap()
+    });
     &R
 }
 
@@ -463,17 +643,44 @@ impl Analyzer for XmlAnalyzer {
                 Ok(Event::Eof) => {
                     if let Some((name, p)) = stack.last() {
                         let (l, c) = f.pos(*p);
-                        out.push(syntax("xml.unclosed", "xml", format!("Element <{}> is never closed", name), f, l, c).explain("The document ended while this element was still open.").impact("XML parsers will reject the document.").recommend(format!("Add </{}> at the correct position.", name)));
+                        out.push(
+                            syntax(
+                                "xml.unclosed",
+                                "xml",
+                                format!("Element <{}> is never closed", name),
+                                f,
+                                l,
+                                c,
+                            )
+                            .explain("The document ended while this element was still open.")
+                            .impact("XML parsers will reject the document.")
+                            .recommend(format!("Add </{}> at the correct position.", name)),
+                        );
                     }
                     break;
                 }
                 Err(e) => {
                     let (l, c) = f.pos(r.error_position() as usize);
                     let msg = e.to_string();
-                    let mut fd = syntax("xml.parse", "xml", format!("Malformed XML: {}", msg), f, l, c).evidence(Evidence::at("parser", msg, &f.path, l)).impact("XML parsers will reject the document.").recommend("Fix the markup at the indicated position.");
+                    let mut fd = syntax(
+                        "xml.parse",
+                        "xml",
+                        format!("Malformed XML: {}", msg),
+                        f,
+                        l,
+                        c,
+                    )
+                    .evidence(Evidence::at("parser", msg, &f.path, l))
+                    .impact("XML parsers will reject the document.")
+                    .recommend("Fix the markup at the indicated position.");
                     if let Some((name, p)) = stack.last() {
                         let (ol, _) = f.pos(*p);
-                        fd = fd.evidence(Evidence::at("open_element", format!("<{}> opened on line {}", name, ol), &f.path, ol));
+                        fd = fd.evidence(Evidence::at(
+                            "open_element",
+                            format!("<{}> opened on line {}", name, ol),
+                            &f.path,
+                            ol,
+                        ));
                     }
                     out.push(fd);
                     break;
@@ -482,7 +689,17 @@ impl Analyzer for XmlAnalyzer {
             }
         }
         if roots > 1 && out.is_empty() {
-            out.push(syntax("xml.multiple_roots", "xml", "Document has more than one root element".into(), f, 1, 1).explain("A well-formed XML document has exactly one root element."));
+            out.push(
+                syntax(
+                    "xml.multiple_roots",
+                    "xml",
+                    "Document has more than one root element".into(),
+                    f,
+                    1,
+                    1,
+                )
+                .explain("A well-formed XML document has exactly one root element."),
+            );
         }
         out
     }
@@ -508,7 +725,11 @@ impl Analyzer for IniAnalyzer {
         for l in 1..=f.line_count() {
             let raw = f.line(l);
             let t = raw.trim();
-            if t.is_empty() || t.starts_with(';') || t.starts_with('#') || (props && t.starts_with('!')) {
+            if t.is_empty()
+                || t.starts_with(';')
+                || t.starts_with('#')
+                || (props && t.starts_with('!'))
+            {
                 continue;
             }
             if raw.starts_with(' ') || raw.starts_with('\t') {
@@ -516,7 +737,18 @@ impl Analyzer for IniAnalyzer {
             }
             if t.starts_with('[') {
                 if !t.ends_with(']') || t.len() < 3 {
-                    out.push(syntax("ini.bad_section", "ini", format!("Malformed section header: {}", t), f, l, 1).explain("A section header must have the form [name].").recommend("Close the bracket or fix the section name."));
+                    out.push(
+                        syntax(
+                            "ini.bad_section",
+                            "ini",
+                            format!("Malformed section header: {}", t),
+                            f,
+                            l,
+                            1,
+                        )
+                        .explain("A section header must have the form [name].")
+                        .recommend("Close the bracket or fix the section name."),
+                    );
                 } else {
                     section = t[1..t.len() - 1].trim().to_string();
                     if let Some(p) = sections.insert(section.clone(), l) {
@@ -527,11 +759,32 @@ impl Analyzer for IniAnalyzer {
             }
             let sep = t.find(['=', ':']);
             match sep {
-                None => out.push(syntax("ini.no_separator", "ini", format!("Line is not a key=value pair: {}", t.chars().take(60).collect::<String>()), f, l, 1).explain("Every non-comment line must be a section header or a key/value pair.").recommend("Add '=' with a value, or comment the line out with ';'.")),
+                None => out.push(
+                    syntax(
+                        "ini.no_separator",
+                        "ini",
+                        format!(
+                            "Line is not a key=value pair: {}",
+                            t.chars().take(60).collect::<String>()
+                        ),
+                        f,
+                        l,
+                        1,
+                    )
+                    .explain("Every non-comment line must be a section header or a key/value pair.")
+                    .recommend("Add '=' with a value, or comment the line out with ';'."),
+                ),
                 Some(i) => {
                     let key = t[..i].trim().to_string();
                     if key.is_empty() {
-                        out.push(syntax("ini.empty_key", "ini", "Key name is empty".into(), f, l, 1));
+                        out.push(syntax(
+                            "ini.empty_key",
+                            "ini",
+                            "Key name is empty".into(),
+                            f,
+                            l,
+                            1,
+                        ));
                         continue;
                     }
                     if let Some(p) = keys.insert((section.clone(), key.clone()), l) {
@@ -562,8 +815,16 @@ impl Analyzer for CsvAnalyzer {
         f.kind == FileKind::Csv && super::eventlog::detect_format(f).is_none()
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
-        let delim = if f.path.ends_with(".tsv") { b'\t' } else { sniff_delim(f.line(1)) };
-        let mut rdr = csv::ReaderBuilder::new().delimiter(delim).flexible(true).has_headers(false).from_reader(f.text.as_bytes());
+        let delim = if f.path.ends_with(".tsv") {
+            b'\t'
+        } else {
+            sniff_delim(f.line(1))
+        };
+        let mut rdr = csv::ReaderBuilder::new()
+            .delimiter(delim)
+            .flexible(true)
+            .has_headers(false)
+            .from_reader(f.text.as_bytes());
         let mut out = vec![];
         let mut expected: Option<usize> = None;
         let mut bad_rows = 0usize;
@@ -594,13 +855,33 @@ impl Analyzer for CsvAnalyzer {
                     }
                 }
                 Err(e) => {
-                    out.push(syntax("csv.parse", "csv", format!("CSV read error: {}", e), f, 1, 1));
+                    out.push(syntax(
+                        "csv.parse",
+                        "csv",
+                        format!("CSV read error: {}", e),
+                        f,
+                        1,
+                        1,
+                    ));
                     break;
                 }
             }
         }
         if bad_rows > 25 {
-            out.push(Finding::new("csv.field_count_summary", "csv", Category::Data, Severity::Info, Confidence::Verified, format!("{} more rows with inconsistent field counts (not listed individually)", bad_rows - 25), &f.path, 1, 1));
+            out.push(Finding::new(
+                "csv.field_count_summary",
+                "csv",
+                Category::Data,
+                Severity::Info,
+                Confidence::Verified,
+                format!(
+                    "{} more rows with inconsistent field counts (not listed individually)",
+                    bad_rows - 25
+                ),
+                &f.path,
+                1,
+                1,
+            ));
         }
         let mut seen = HashSet::new();
         for h in &header {
@@ -614,7 +895,10 @@ impl Analyzer for CsvAnalyzer {
 
 fn sniff_delim(header: &str) -> u8 {
     let cands = [b',', b';', b'\t', b'|'];
-    *cands.iter().max_by_key(|&&c| header.bytes().filter(|&b| b == c).count()).unwrap_or(&b',')
+    *cands
+        .iter()
+        .max_by_key(|&&c| header.bytes().filter(|&b| b == c).count())
+        .unwrap_or(&b',')
 }
 
 // ───────────────────────────────── .env ─────────────────────────────────
@@ -629,7 +913,8 @@ impl Analyzer for EnvAnalyzer {
         f.kind == FileKind::Env
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
-        static KEY: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_.]*$").unwrap());
+        static KEY: once_cell::sync::Lazy<regex::Regex> =
+            once_cell::sync::Lazy::new(|| regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_.]*$").unwrap());
         let mut out = vec![];
         let mut keys: HashMap<String, u32> = HashMap::new();
         for l in 1..=f.line_count() {
@@ -639,7 +924,18 @@ impl Analyzer for EnvAnalyzer {
             }
             let t2 = t.strip_prefix("export ").unwrap_or(t);
             let Some(eq) = t2.find('=') else {
-                out.push(syntax("env.no_assignment", "env", "Line is not a KEY=VALUE assignment".into(), f, l, 1).explain("Environment files contain one KEY=VALUE pair per line.").recommend("Add '=' or comment the line with '#'."));
+                out.push(
+                    syntax(
+                        "env.no_assignment",
+                        "env",
+                        "Line is not a KEY=VALUE assignment".into(),
+                        f,
+                        l,
+                        1,
+                    )
+                    .explain("Environment files contain one KEY=VALUE pair per line.")
+                    .recommend("Add '=' or comment the line with '#'."),
+                );
                 continue;
             };
             let key_raw = &t2[..eq];
@@ -648,7 +944,11 @@ impl Analyzer for EnvAnalyzer {
                 let col = f.line(l).find('=').unwrap_or(0) as u32;
                 let start = f.offset(l, 1);
                 let line_text = f.line(l);
-                let fixed = format!("{}={}", line_text[..line_text.find('=').unwrap()].trim_end(), line_text[line_text.find('=').unwrap() + 1..].trim_start());
+                let fixed = format!(
+                    "{}={}",
+                    line_text[..line_text.find('=').unwrap()].trim_end(),
+                    line_text[line_text.find('=').unwrap() + 1..].trim_start()
+                );
                 out.push(with_ctx(
                     Finding::new("env.space_around_equals", "env", Category::Configuration, Severity::Low, Confidence::Verified, format!("Whitespace around '=' for {}", key), &f.path, l, col)
                         .explain("Shells (`source .env`) and several dotenv loaders treat `KEY = value` as a command or a key containing a space.")
@@ -661,11 +961,35 @@ impl Analyzer for EnvAnalyzer {
                 out.push(syntax("env.bad_key", "env", format!("Invalid variable name \"{}\"", key), f, l, 1).explain("Variable names must start with a letter or underscore and contain only letters, digits and underscores."));
             }
             let val = t2[eq + 1..].trim();
-            if !val.starts_with('"') && !val.starts_with('\'') && val.contains(' ') && !val.contains(" #") {
+            if !val.starts_with('"')
+                && !val.starts_with('\'')
+                && val.contains(' ')
+                && !val.contains(" #")
+            {
                 out.push(with_ctx(Finding::new("env.unquoted_space", "env", Category::Configuration, Severity::Low, Confidence::High, format!("Value of {} contains spaces but is not quoted", key), &f.path, l, eq as u32 + 2).explain("When the file is sourced by a shell, the value is split at the first space and the rest is executed as a command.").recommend("Wrap the value in double quotes."), f));
             }
             if let Some(p) = keys.insert(key.to_string(), l) {
-                out.push(with_ctx(Finding::new("env.duplicate_key", "env", Category::Configuration, Severity::Medium, Confidence::Verified, format!("{} is defined twice (first on line {})", key, p), &f.path, l, 1).explain("Loaders differ on whether the first or the last definition wins.").evidence(Evidence::at("first_definition", format!("line {}", p), &f.path, p)), f));
+                out.push(with_ctx(
+                    Finding::new(
+                        "env.duplicate_key",
+                        "env",
+                        Category::Configuration,
+                        Severity::Medium,
+                        Confidence::Verified,
+                        format!("{} is defined twice (first on line {})", key, p),
+                        &f.path,
+                        l,
+                        1,
+                    )
+                    .explain("Loaders differ on whether the first or the last definition wins.")
+                    .evidence(Evidence::at(
+                        "first_definition",
+                        format!("line {}", p),
+                        &f.path,
+                        p,
+                    )),
+                    f,
+                ));
             }
         }
         out
@@ -712,11 +1036,21 @@ mod tests {
         let r = run(&YamlAnalyzer, "a.yaml", "a: [1, 2\nb: 3\n");
         assert_eq!(r[0].rule_id, "yaml.parse");
         let r = run(&YamlAnalyzer, "a.yaml", "a: 1\nb:\n  x: 1\n  x: 2\na: 3\n");
-        assert_eq!(r.len(), 2, "{:?}", r.iter().map(|f| &f.title).collect::<Vec<_>>());
+        assert_eq!(
+            r.len(),
+            2,
+            "{:?}",
+            r.iter().map(|f| &f.title).collect::<Vec<_>>()
+        );
     }
     #[test]
     fn yaml_lists_of_maps_are_not_duplicates() {
-        assert!(run(&YamlAnalyzer, "a.yaml", "items:\n  - name: a\n    v: 1\n  - name: b\n    v: 2\n").is_empty());
+        assert!(run(
+            &YamlAnalyzer,
+            "a.yaml",
+            "items:\n  - name: a\n    v: 1\n  - name: b\n    v: 2\n"
+        )
+        .is_empty());
     }
     #[test]
     fn toml_xml_ini_csv_env() {
@@ -724,14 +1058,28 @@ mod tests {
         assert!(run(&TomlAnalyzer, "a.toml", "[x]\na = \"s\"\n").is_empty());
         let r = run(&XmlAnalyzer, "a.xml", "<a>\n  <b>\n</a>\n");
         assert_eq!(r[0].rule_id, "xml.parse");
-        assert_eq!(run(&XmlAnalyzer, "a.xml", "<a>\n<b/>\n")[0].rule_id, "xml.unclosed");
+        assert_eq!(
+            run(&XmlAnalyzer, "a.xml", "<a>\n<b/>\n")[0].rule_id,
+            "xml.unclosed"
+        );
         assert!(run(&XmlAnalyzer, "a.xml", "<?xml version=\"1.0\"?><a><b/></a>").is_empty());
         let r = run(&IniAnalyzer, "a.ini", "[s]\na=1\na=2\nbroken\n[bad\n");
         assert_eq!(r.len(), 3);
         let r = run(&CsvAnalyzer, "a.csv", "a,b,c\n1,2,3\n4,5\n");
         assert_eq!(r[0].line, 3);
-        let r = run(&EnvAnalyzer, ".env", "A=1\nB = 2\nA=3\n1X=4\nC=hello world\n");
+        let r = run(
+            &EnvAnalyzer,
+            ".env",
+            "A=1\nB = 2\nA=3\n1X=4\nC=hello world\n",
+        );
         let ids: Vec<_> = r.iter().map(|f| f.rule_id.as_str()).collect();
-        assert!(ids.contains(&"env.space_around_equals") && ids.contains(&"env.duplicate_key") && ids.contains(&"env.bad_key") && ids.contains(&"env.unquoted_space"), "{:?}", ids);
+        assert!(
+            ids.contains(&"env.space_around_equals")
+                && ids.contains(&"env.duplicate_key")
+                && ids.contains(&"env.bad_key")
+                && ids.contains(&"env.unquoted_space"),
+            "{:?}",
+            ids
+        );
     }
 }

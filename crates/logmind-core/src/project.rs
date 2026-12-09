@@ -19,7 +19,11 @@ fn dir_of(p: &str) -> &str {
 }
 
 fn join(dir: &str, rel: &str) -> String {
-    let mut parts: Vec<&str> = if dir.is_empty() { vec![] } else { dir.split('/').collect() };
+    let mut parts: Vec<&str> = if dir.is_empty() {
+        vec![]
+    } else {
+        dir.split('/').collect()
+    };
     for seg in rel.split('/') {
         match seg {
             "" | "." => {}
@@ -45,7 +49,10 @@ impl ProjectIndex {
             let p = norm(&f.path);
             let segs: Vec<&str> = p.split('/').collect();
             for i in 0..segs.len() {
-                by_suffix.entry(segs[i..].join("/")).or_default().push(p.clone());
+                by_suffix
+                    .entry(segs[i..].join("/"))
+                    .or_default()
+                    .push(p.clone());
             }
             paths.insert(p);
         }
@@ -84,24 +91,64 @@ pub fn correlate(result: &mut AnalysisResult, files: &[SourceFile]) {
     }
     link_frames(result, &idx);
     new.extend(runtime_vs_manifests(result, files));
+    new.extend(windows_paths(files));
     result.findings.extend(new);
 }
 
+/// File names that cannot exist on Windows, and paths that differ only in letter case (Windows
+/// and macOS file systems are case-insensitive: one file overwrites the other on checkout).
+fn windows_paths(files: &[SourceFile]) -> Vec<Finding> {
+    let mut out = vec![];
+    let mut seen: HashMap<String, String> = HashMap::new();
+    for f in files {
+        let p = norm(&f.path);
+        if let Some(problem) = p
+            .split('/')
+            .find_map(crate::analyzers::hygiene::windows_name_problem)
+        {
+            out.push(Finding::new("project.windows_invalid_name", "project", Category::Configuration, Severity::Medium, Confidence::Verified, "File name is not valid on Windows", &f.path, 1, 1)
+                .explain(format!("{}. Git clones fail on Windows with \"error: invalid path\" and archive extraction skips the file.", problem))
+                .recommend("Rename the file (and update references to it).")
+                .with_id());
+        }
+        let low = p.to_lowercase();
+        match seen.get(&low) {
+            Some(other) if *other != p => out.push(Finding::new("project.case_collision", "project", Category::Configuration, Severity::Medium, Confidence::Verified, format!("\"{}\" and \"{}\" differ only in letter case", other, p), &f.path, 1, 1)
+                .explain("Windows and macOS treat these as the same file: after a checkout only one of them exists, and Git shows the other as modified.")
+                .recommend("Rename one of them; use git mv to change only the case.")
+                .with_id()),
+            _ => {
+                seen.insert(low, p.clone());
+            }
+        }
+    }
+    out
+}
+
 fn unresolved_imports(f: &SourceFile, idx: &ProjectIndex) -> Vec<Finding> {
-    let FileKind::Code(lang) = f.kind else { return vec![] };
+    let FileKind::Code(lang) = f.kind else {
+        return vec![];
+    };
     let path = norm(&f.path);
     let dir = dir_of(&path).to_string();
     let mut specs: Vec<(String, u32, u32)> = vec![];
     match lang {
         Lang::JavaScript | Lang::TypeScript | Lang::Tsx => {
-            let Some(tree) = parse_file(lang, f) else { return vec![] };
+            let Some(tree) = parse_file(lang, f) else {
+                return vec![];
+            };
             walk_named(tree.root_node(), |n| {
                 let src_node = match n.kind() {
                     "import_statement" | "export_statement" => n.child_by_field_name("source"),
                     "call_expression" => {
-                        let func = n.child_by_field_name("function").map(|x| node_text(x, &f.text)).unwrap_or("");
+                        let func = n
+                            .child_by_field_name("function")
+                            .map(|x| node_text(x, &f.text))
+                            .unwrap_or("");
                         if func == "require" || func == "import" {
-                            n.child_by_field_name("arguments").and_then(|a| a.named_child(0)).filter(|a| a.kind() == "string")
+                            n.child_by_field_name("arguments")
+                                .and_then(|a| a.named_child(0))
+                                .filter(|a| a.kind() == "string")
                         } else {
                             None
                         }
@@ -109,7 +156,9 @@ fn unresolved_imports(f: &SourceFile, idx: &ProjectIndex) -> Vec<Finding> {
                     _ => None,
                 };
                 if let Some(s) = src_node {
-                    let spec = node_text(s, &f.text).trim_matches(['"', '\'', '`']).to_string();
+                    let spec = node_text(s, &f.text)
+                        .trim_matches(['"', '\'', '`'])
+                        .to_string();
                     let (l, c) = f.pos(s.start_byte());
                     specs.push((spec, l, c));
                 }
@@ -120,9 +169,29 @@ fn unresolved_imports(f: &SourceFile, idx: &ProjectIndex) -> Vec<Finding> {
                     continue;
                 }
                 let base = join(&dir, &spec);
-                let exts = ["", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".json", "/index.js", "/index.ts", "/index.tsx", "/index.jsx"];
+                let exts = [
+                    "",
+                    ".js",
+                    ".mjs",
+                    ".cjs",
+                    ".jsx",
+                    ".ts",
+                    ".tsx",
+                    ".json",
+                    "/index.js",
+                    "/index.ts",
+                    "/index.tsx",
+                    "/index.jsx",
+                ];
                 let stripped = base.strip_suffix(".js").map(|b| b.to_string());
-                let found = exts.iter().any(|e| idx.exists(&format!("{}{}", base, e))) || stripped.map(|b| [".ts", ".tsx"].iter().any(|e| idx.exists(&format!("{}{}", b, e)))).unwrap_or(false);
+                let found = exts.iter().any(|e| idx.exists(&format!("{}{}", base, e)))
+                    || stripped
+                        .map(|b| {
+                            [".ts", ".tsx"]
+                                .iter()
+                                .any(|e| idx.exists(&format!("{}{}", b, e)))
+                        })
+                        .unwrap_or(false);
                 if !found {
                     out.push(crate::analyzers::with_ctx(
                         Finding::new("project.unresolved_import", "project", Category::Import, Severity::High, Confidence::High, format!("Relative import '{}' does not resolve to a project file", spec), &f.path, l, c)
@@ -138,11 +207,14 @@ fn unresolved_imports(f: &SourceFile, idx: &ProjectIndex) -> Vec<Finding> {
             out
         }
         Lang::Python => {
-            static REL: Lazy<Regex> = Lazy::new(|| Regex::new(r"^\s*from\s+(\.+)([\w.]*)\s+import\s+([\w, ]+)").unwrap());
+            static REL: Lazy<Regex> =
+                Lazy::new(|| Regex::new(r"^\s*from\s+(\.+)([\w.]*)\s+import\s+([\w, ]+)").unwrap());
             let mut out = vec![];
             for l in 1..=f.line_count() {
                 let line = f.line(l);
-                let Some(c) = REL.captures(line) else { continue };
+                let Some(c) = REL.captures(line) else {
+                    continue;
+                };
                 let dots = c[1].len();
                 let mut base = dir.clone();
                 for _ in 1..dots {
@@ -150,9 +222,22 @@ fn unresolved_imports(f: &SourceFile, idx: &ProjectIndex) -> Vec<Finding> {
                 }
                 let module = c[2].replace('.', "/");
                 let candidates: Vec<String> = if module.is_empty() {
-                    c[3].split(',').map(|n| n.trim().split(' ').next().unwrap_or("").to_string()).filter(|n| !n.is_empty()).flat_map(|n| vec![join(&base, &format!("{}.py", n)), join(&base, &format!("{}/__init__.py", n)), join(&base, "__init__.py")]).collect()
+                    c[3].split(',')
+                        .map(|n| n.trim().split(' ').next().unwrap_or("").to_string())
+                        .filter(|n| !n.is_empty())
+                        .flat_map(|n| {
+                            vec![
+                                join(&base, &format!("{}.py", n)),
+                                join(&base, &format!("{}/__init__.py", n)),
+                                join(&base, "__init__.py"),
+                            ]
+                        })
+                        .collect()
                 } else {
-                    vec![join(&base, &format!("{}.py", module)), join(&base, &format!("{}/__init__.py", module))]
+                    vec![
+                        join(&base, &format!("{}.py", module)),
+                        join(&base, &format!("{}/__init__.py", module)),
+                    ]
                 };
                 if !candidates.iter().any(|p| idx.exists(p)) {
                     out.push(crate::analyzers::with_ctx(
@@ -178,7 +263,12 @@ fn link_frames(result: &mut AnalysisResult, idx: &ProjectIndex) {
         for e in f.evidence.iter().filter(|e| e.kind == "frame") {
             if let (Some(file), Some(line)) = (&e.file, e.line) {
                 if let Some(p) = idx.resolve_frame(file) {
-                    links.push(Evidence::at("source_link", format!("stack frame → {}:{}", p, line), &p, line));
+                    links.push(Evidence::at(
+                        "source_link",
+                        format!("stack frame → {}:{}", p, line),
+                        &p,
+                        line,
+                    ));
                 }
             }
         }
@@ -189,18 +279,33 @@ fn link_frames(result: &mut AnalysisResult, idx: &ProjectIndex) {
 
 /// Correlate runtime errors in logs with manifests and environment files.
 fn runtime_vs_manifests(result: &AnalysisResult, files: &[SourceFile]) -> Vec<Finding> {
-    static NO_MODULE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?:No module named|Cannot find module) ['"]([\w.\-@/]+)['"]"#).unwrap());
-    static MISSING_ENV: Lazy<Regex> = Lazy::new(|| Regex::new(r#"(?:KeyError: ['"]([A-Z][A-Z0-9_]{2,})['"]|environment variable [`'"]?([A-Z][A-Z0-9_]{2,})[`'"]? (?:is )?(?:not set|missing|undefined|required))"#).unwrap());
+    static NO_MODULE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r#"(?:No module named|Cannot find module) ['"]([\w.\-@/]+)['"]"#).unwrap()
+    });
+    static MISSING_ENV: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r#"(?:KeyError: ['"]([A-Z][A-Z0-9_]{2,})['"]|environment variable [`'"]?([A-Z][A-Z0-9_]{2,})[`'"]? (?:is )?(?:not set|missing|undefined|required))"#).unwrap()
+    });
     let mut out = vec![];
-    let manifests: Vec<&SourceFile> = files.iter().filter(|f| matches!(manifest_type(&f.path), Some("pip" | "npm"))).collect();
+    let manifests: Vec<&SourceFile> = files
+        .iter()
+        .filter(|f| matches!(manifest_type(&f.path), Some("pip" | "npm")))
+        .collect();
     let envs: Vec<&SourceFile> = files.iter().filter(|f| f.kind == FileKind::Env).collect();
     let mut done = HashSet::new();
     for lf in result.findings.iter().filter(|f| f.analyzer == "log") {
         let text = format!("{}\n{}", lf.title, lf.code_context);
         if let Some(c) = NO_MODULE.captures(&text) {
             let module = c[1].split('.').next().unwrap_or("").to_string();
-            let top = if c[1].starts_with('@') { c[1].to_string() } else { c[1].split('/').next().unwrap_or("").to_string() };
-            let pkg = if text.contains("Cannot find module") { top } else { module };
+            let top = if c[1].starts_with('@') {
+                c[1].to_string()
+            } else {
+                c[1].split('/').next().unwrap_or("").to_string()
+            };
+            let pkg = if text.contains("Cannot find module") {
+                top
+            } else {
+                module
+            };
             if pkg.starts_with('.') || pkg.is_empty() {
                 continue;
             }
@@ -208,7 +313,9 @@ fn runtime_vs_manifests(result: &AnalysisResult, files: &[SourceFile]) -> Vec<Fi
                 let declared = m.text.lines().any(|l| {
                     let l = l.trim().to_ascii_lowercase();
                     let p = pkg.to_ascii_lowercase();
-                    l.starts_with(&p) || l.starts_with(&p.replace('_', "-")) || l.contains(&format!("\"{}\"", p))
+                    l.starts_with(&p)
+                        || l.starts_with(&p.replace('_', "-"))
+                        || l.contains(&format!("\"{}\"", p))
                 });
                 if !declared && done.insert((m.path.clone(), pkg.clone())) {
                     let fd = Finding::new("project.module_not_declared", "project", Category::Dependency, Severity::High, Confidence::Medium, format!("'{}' fails to import at runtime and is not declared in {}", pkg, base_name(&m.path)), &m.path, 1, 1)
@@ -226,7 +333,14 @@ fn runtime_vs_manifests(result: &AnalysisResult, files: &[SourceFile]) -> Vec<Fi
         if let Some(c) = MISSING_ENV.captures(&text) {
             let key = c.get(1).or(c.get(2)).unwrap().as_str().to_string();
             for e in &envs {
-                let defined = e.text.lines().any(|l| l.trim().trim_start_matches("export ").split('=').next().map(|k| k.trim() == key).unwrap_or(false));
+                let defined = e.text.lines().any(|l| {
+                    l.trim()
+                        .trim_start_matches("export ")
+                        .split('=')
+                        .next()
+                        .map(|k| k.trim() == key)
+                        .unwrap_or(false)
+                });
                 if !defined && done.insert((e.path.clone(), key.clone())) {
                     let at = e.text.len();
                     let mut fd = Finding::new("project.env_missing_key", "project", Category::Configuration, Severity::High, Confidence::Medium, format!("{} is required at runtime but not defined in {}", key, base_name(&e.path)), &e.path, e.line_count().max(1), 1)
@@ -251,9 +365,15 @@ mod tests {
     #[test]
     fn path_helpers_and_frame_resolution() {
         assert_eq!(join("a/b", "../c/./d"), "a/c/d");
-        let files = vec![SourceFile::from_text("proj/app/main.py", "x", None), SourceFile::from_text("proj/lib/main.py", "x", None)];
+        let files = vec![
+            SourceFile::from_text("proj/app/main.py", "x", None),
+            SourceFile::from_text("proj/lib/main.py", "x", None),
+        ];
         let idx = ProjectIndex::new(&files);
-        assert_eq!(idx.resolve_frame("/srv/deploy/app/main.py").as_deref(), Some("proj/app/main.py"));
+        assert_eq!(
+            idx.resolve_frame("/srv/deploy/app/main.py").as_deref(),
+            Some("proj/app/main.py")
+        );
         assert_eq!(idx.resolve_frame("C:\\x\\main.py"), None); // ambiguous
     }
     #[test]

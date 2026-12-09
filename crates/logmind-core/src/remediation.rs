@@ -49,7 +49,11 @@ pub fn encode(text: &str, encoding: &str) -> Result<Vec<u8>> {
         }
         "UTF-16LE" | "UTF-16BE" => {
             let le = encoding == "UTF-16LE";
-            let mut v = if le { vec![0xFF, 0xFE] } else { vec![0xFE, 0xFF] };
+            let mut v = if le {
+                vec![0xFF, 0xFE]
+            } else {
+                vec![0xFE, 0xFF]
+            };
             for u in text.encode_utf16() {
                 v.extend_from_slice(&if le { u.to_le_bytes() } else { u.to_be_bytes() });
             }
@@ -99,18 +103,36 @@ pub fn apply_edits(text: &str, edits: &[TextEdit]) -> Result<String> {
 
 fn key(f: &Finding) -> (String, String) {
     // Position-independent identity: titles may embed line numbers of *other* lines, strip digits.
-    (f.rule_id.clone(), f.title.chars().filter(|c| !c.is_ascii_digit()).collect())
+    (
+        f.rule_id.clone(),
+        f.title.chars().filter(|c| !c.is_ascii_digit()).collect(),
+    )
 }
 
 /// Re-analyze the patched content and compare with the original findings for the same file.
-pub fn verify(engine: &Engine, original: &SourceFile, patched: &str, target: &Finding) -> Verification {
+pub fn verify(
+    engine: &Engine,
+    original: &SourceFile,
+    patched: &str,
+    target: &Finding,
+) -> Verification {
     verify_bytes(engine, original, patched.as_bytes().to_vec(), target)
 }
 
 /// Verification on the exact bytes that would be written to disk.
-pub fn verify_bytes(engine: &Engine, original: &SourceFile, patched: Vec<u8>, target: &Finding) -> Verification {
+pub fn verify_bytes(
+    engine: &Engine,
+    original: &SourceFile,
+    patched: Vec<u8>,
+    target: &Finding,
+) -> Verification {
     let before = engine.analyze_files(std::slice::from_ref(original));
-    let pf = SourceFile::from_bytes(&original.path, original.abs_path.clone(), patched, Some(original.kind));
+    let pf = SourceFile::from_bytes(
+        &original.path,
+        original.abs_path.clone(),
+        patched,
+        Some(original.kind),
+    );
     let after = engine.analyze_files(&[pf]);
     let count = |v: &[Finding]| {
         let mut m: HashMap<(String, String), usize> = HashMap::new();
@@ -121,7 +143,8 @@ pub fn verify_bytes(engine: &Engine, original: &SourceFile, patched: Vec<u8>, ta
     };
     let (b, a) = (count(&before), count(&after));
     let tk = key(target);
-    let target_resolved = a.get(&tk).copied().unwrap_or(0) < b.get(&tk).copied().unwrap_or(0) || (a.get(&tk).is_none() && b.get(&tk).is_none());
+    let target_resolved = a.get(&tk).copied().unwrap_or(0) < b.get(&tk).copied().unwrap_or(0)
+        || (a.get(&tk).is_none() && b.get(&tk).is_none());
     let mut new_findings = vec![];
     for (k, n) in &a {
         let old = b.get(k).copied().unwrap_or(0);
@@ -131,7 +154,10 @@ pub fn verify_bytes(engine: &Engine, original: &SourceFile, patched: Vec<u8>, ta
             }
         }
     }
-    let resolved_count = b.iter().map(|(k, n)| n.saturating_sub(a.get(k).copied().unwrap_or(0))).sum();
+    let resolved_count = b
+        .iter()
+        .map(|(k, n)| n.saturating_sub(a.get(k).copied().unwrap_or(0)))
+        .sum();
     Verification {
         status: if target_resolved && new_findings.is_empty() { "PASS".into() } else { "FAIL".into() },
         target_resolved,
@@ -142,10 +168,16 @@ pub fn verify_bytes(engine: &Engine, original: &SourceFile, patched: Vec<u8>, ta
 }
 
 pub fn preview(engine: &Engine, file: &SourceFile, finding: &Finding) -> Result<FixPreview> {
-    let fix = finding.fix.as_ref().ok_or_else(|| anyhow!("this finding has no machine-applicable fix; see the recommended fix text"))?;
+    let fix = finding.fix.as_ref().ok_or_else(|| {
+        anyhow!("this finding has no machine-applicable fix; see the recommended fix text")
+    })?;
     let patched = apply_edits(&file.text, &fix.edits)?;
     let diff = similar::TextDiff::from_lines(&file.text, &patched);
-    let unified = diff.unified_diff().context_radius(3).header(&format!("a/{}", file.path), &format!("b/{}", file.path)).to_string();
+    let unified = diff
+        .unified_diff()
+        .context_radius(3)
+        .header(&format!("a/{}", file.path), &format!("b/{}", file.path))
+        .to_string();
     let mut lines = vec![];
     for group in diff.grouped_ops(3) {
         for op in group {
@@ -155,13 +187,26 @@ pub fn preview(engine: &Engine, file: &SourceFile, finding: &Finding) -> Result<
                     similar::ChangeTag::Delete => "-",
                     similar::ChangeTag::Insert => "+",
                 };
-                lines.push(DiffLine { tag: tag.into(), old_no: ch.old_index().map(|i| i as u32 + 1), new_no: ch.new_index().map(|i| i as u32 + 1), text: crate::redact::redact(ch.value().trim_end_matches(['\n', '\r'])) });
+                lines.push(DiffLine {
+                    tag: tag.into(),
+                    old_no: ch.old_index().map(|i| i as u32 + 1),
+                    new_no: ch.new_index().map(|i| i as u32 + 1),
+                    text: crate::redact::redact(ch.value().trim_end_matches(['\n', '\r'])),
+                });
             }
         }
-        lines.push(DiffLine { tag: "@".into(), old_no: None, new_no: None, text: String::new() });
+        lines.push(DiffLine {
+            tag: "@".into(),
+            old_no: None,
+            new_no: None,
+            text: String::new(),
+        });
     }
     lines.pop();
-    let output_encoding = fix.output_encoding.clone().unwrap_or_else(|| file.encoding.clone());
+    let output_encoding = fix
+        .output_encoding
+        .clone()
+        .unwrap_or_else(|| file.encoding.clone());
     let patched_bytes = encode(&patched, &output_encoding)?;
     let verification = verify_bytes(engine, file, patched_bytes.clone(), finding);
     Ok(FixPreview {
@@ -192,7 +237,13 @@ pub struct AppliedFix {
 
 /// Write `patched` to `target` after checking the file still matches `expected_sha256`.
 /// A verified backup is written first; the write is atomic (temp file + rename in same dir).
-pub fn apply_to_disk(target: &Path, expected_sha256: &str, patched: &[u8], backups: &Path, display: &str) -> Result<AppliedFix> {
+pub fn apply_to_disk(
+    target: &Path,
+    expected_sha256: &str,
+    patched: &[u8],
+    backups: &Path,
+    display: &str,
+) -> Result<AppliedFix> {
     let current = std::fs::read(target).with_context(|| "cannot read the target file")?;
     let cur_sha = sha256_hex(&current);
     if cur_sha != expected_sha256 {
@@ -206,12 +257,24 @@ pub fn apply_to_disk(target: &Path, expected_sha256: &str, patched: &[u8], backu
         bail!("backup verification failed; nothing was changed");
     }
     atomic_write(target, patched)?;
-    Ok(AppliedFix { fix_id, file: display.to_string(), backup_path: backup.to_string_lossy().into_owned(), original_sha256: cur_sha, new_sha256: sha256_hex(patched) })
+    Ok(AppliedFix {
+        fix_id,
+        file: display.to_string(),
+        backup_path: backup.to_string_lossy().into_owned(),
+        original_sha256: cur_sha,
+        new_sha256: sha256_hex(patched),
+    })
 }
 
 pub fn atomic_write(target: &Path, bytes: &[u8]) -> Result<()> {
     let dir = target.parent().ok_or_else(|| anyhow!("invalid target"))?;
-    let tmp: PathBuf = dir.join(format!(".{}.logmind-tmp", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
+    let tmp: PathBuf = dir.join(format!(
+        ".{}.logmind-tmp",
+        target
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    ));
     std::fs::write(&tmp, bytes)?;
     if let Ok(meta) = std::fs::metadata(target) {
         let _ = std::fs::set_permissions(&tmp, meta.permissions());
@@ -224,7 +287,12 @@ pub fn atomic_write(target: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 /// Restore a backup. Refuses if the file was modified after the fix was applied.
-pub fn undo(target: &Path, backup: &Path, applied_sha256: &str, original_sha256: &str) -> Result<()> {
+pub fn undo(
+    target: &Path,
+    backup: &Path,
+    applied_sha256: &str,
+    original_sha256: &str,
+) -> Result<()> {
     let cur = std::fs::read(target).context("cannot read the target file")?;
     if sha256_hex(&cur) != applied_sha256 {
         bail!("the file was modified after the fix was applied; undo refused to avoid losing those changes (backup kept at {})", backup.display());
@@ -243,11 +311,57 @@ mod tests {
     #[test]
     fn edits_apply_in_reverse_and_reject_overlap() {
         let t = "abcdef";
-        let r = apply_edits(t, &[TextEdit { start: 0, end: 1, replacement: "X".into() }, TextEdit { start: 4, end: 6, replacement: "".into() }]).unwrap();
+        let r = apply_edits(
+            t,
+            &[
+                TextEdit {
+                    start: 0,
+                    end: 1,
+                    replacement: "X".into(),
+                },
+                TextEdit {
+                    start: 4,
+                    end: 6,
+                    replacement: "".into(),
+                },
+            ],
+        )
+        .unwrap();
         assert_eq!(r, "Xbcd");
-        assert!(apply_edits(t, &[TextEdit { start: 0, end: 3, replacement: "".into() }, TextEdit { start: 2, end: 4, replacement: "".into() }]).is_err());
-        assert!(apply_edits(t, &[TextEdit { start: 0, end: 99, replacement: "".into() }]).is_err());
-        assert!(apply_edits("é", &[TextEdit { start: 1, end: 2, replacement: "".into() }]).is_err());
+        assert!(apply_edits(
+            t,
+            &[
+                TextEdit {
+                    start: 0,
+                    end: 3,
+                    replacement: "".into()
+                },
+                TextEdit {
+                    start: 2,
+                    end: 4,
+                    replacement: "".into()
+                }
+            ]
+        )
+        .is_err());
+        assert!(apply_edits(
+            t,
+            &[TextEdit {
+                start: 0,
+                end: 99,
+                replacement: "".into()
+            }]
+        )
+        .is_err());
+        assert!(apply_edits(
+            "é",
+            &[TextEdit {
+                start: 1,
+                end: 2,
+                replacement: "".into()
+            }]
+        )
+        .is_err());
     }
     #[test]
     fn preview_apply_verify_undo_roundtrip() {
@@ -256,23 +370,61 @@ mod tests {
         let original = "{\n  \"a\": 1,\n}\n";
         std::fs::write(&p, original).unwrap();
         let engine = Engine::new(1);
-        let f = SourceFile::from_bytes("cfg.json", Some(p.clone()), original.as_bytes().to_vec(), None);
-        let finding = engine.analyze_files(std::slice::from_ref(&f)).into_iter().find(|x| x.fix.is_some()).unwrap();
+        let f = SourceFile::from_bytes(
+            "cfg.json",
+            Some(p.clone()),
+            original.as_bytes().to_vec(),
+            None,
+        );
+        let finding = engine
+            .analyze_files(std::slice::from_ref(&f))
+            .into_iter()
+            .find(|x| x.fix.is_some())
+            .unwrap();
         let pv = preview(&engine, &f, &finding).unwrap();
         assert_eq!(pv.verification.status, "PASS", "{:?}", pv.verification);
         assert!(pv.lines.iter().any(|l| l.tag == "-") && pv.lines.iter().any(|l| l.tag == "+"));
         // Stale hash is refused.
-        assert!(apply_to_disk(&p, "deadbeef", &pv.patched_bytes, &d.path().join("b"), "cfg.json").is_err());
+        assert!(apply_to_disk(
+            &p,
+            "deadbeef",
+            &pv.patched_bytes,
+            &d.path().join("b"),
+            "cfg.json"
+        )
+        .is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
-        let ap = apply_to_disk(&p, &pv.original_sha256, &pv.patched_bytes, &d.path().join("b"), "cfg.json").unwrap();
-        assert!(serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&p).unwrap()).is_ok());
-        undo(&p, Path::new(&ap.backup_path), &ap.new_sha256, &ap.original_sha256).unwrap();
+        let ap = apply_to_disk(
+            &p,
+            &pv.original_sha256,
+            &pv.patched_bytes,
+            &d.path().join("b"),
+            "cfg.json",
+        )
+        .unwrap();
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&p).unwrap())
+                .is_ok()
+        );
+        undo(
+            &p,
+            Path::new(&ap.backup_path),
+            &ap.new_sha256,
+            &ap.original_sha256,
+        )
+        .unwrap();
         assert_eq!(sha256_hex(&std::fs::read(&p).unwrap()), ap.original_sha256);
     }
     #[test]
     fn fixes_preserve_bom_and_utf16() {
-        assert_eq!(encode("a", "UTF-8 (BOM)").unwrap(), vec![0xEF, 0xBB, 0xBF, b'a']);
-        assert_eq!(encode("hi", "UTF-16LE").unwrap(), vec![0xFF, 0xFE, b'h', 0, b'i', 0]);
+        assert_eq!(
+            encode("a", "UTF-8 (BOM)").unwrap(),
+            vec![0xEF, 0xBB, 0xBF, b'a']
+        );
+        assert_eq!(
+            encode("hi", "UTF-16LE").unwrap(),
+            vec![0xFF, 0xFE, b'h', 0, b'i', 0]
+        );
         assert_eq!(encode("é", "Latin-1 (fallback)").unwrap(), vec![0xE9]);
         assert!(encode("€", "Latin-1 (fallback)").is_err());
         // A trailing-comma fix on a UTF-16 file keeps it UTF-16.
@@ -282,10 +434,32 @@ mod tests {
             bytes.extend_from_slice(&u.to_le_bytes());
         }
         let f = SourceFile::from_bytes("x.yaml.json", None, bytes, None);
-        let target = engine.analyze_files(std::slice::from_ref(&f)).into_iter().find(|x| x.rule_id == "json.trailing_comma").unwrap();
+        let target = engine
+            .analyze_files(std::slice::from_ref(&f))
+            .into_iter()
+            .find(|x| x.rule_id == "json.trailing_comma")
+            .unwrap();
         let pv = preview(&engine, &f, &target).unwrap();
         assert_eq!(pv.output_encoding, "UTF-16LE");
         assert_eq!(&pv.patched_bytes[..2], &[0xFF, 0xFE]);
+    }
+    #[test]
+    fn encoding_only_fix_converts_utf16_to_utf8_and_verifies() {
+        let engine = Engine::new(1);
+        let mut bytes = vec![0xFF, 0xFE];
+        for u in "{\"a\": 1}".encode_utf16() {
+            bytes.extend_from_slice(&u.to_le_bytes());
+        }
+        let f = SourceFile::from_bytes("cfg.json", None, bytes, None);
+        let target = engine
+            .analyze_files(std::slice::from_ref(&f))
+            .into_iter()
+            .find(|x| x.rule_id == "text.utf16")
+            .unwrap();
+        let pv = preview(&engine, &f, &target).unwrap();
+        assert_eq!(pv.output_encoding, "UTF-8");
+        assert_eq!(pv.patched_bytes, b"{\"a\": 1}");
+        assert!(pv.verification.target_resolved, "{:?}", pv.verification);
     }
     #[test]
     fn undo_refuses_after_external_modification() {
@@ -294,15 +468,30 @@ mod tests {
         std::fs::write(&p, "a").unwrap();
         let ap = apply_to_disk(&p, &sha256_hex(b"a"), b"b", d.path(), "x.txt").unwrap();
         std::fs::write(&p, "user edit").unwrap();
-        assert!(undo(&p, Path::new(&ap.backup_path), &ap.new_sha256, &ap.original_sha256).is_err());
+        assert!(undo(
+            &p,
+            Path::new(&ap.backup_path),
+            &ap.new_sha256,
+            &ap.original_sha256
+        )
+        .is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "user edit");
     }
     #[test]
     fn verification_detects_regressions() {
         let engine = Engine::new(1);
         let f = SourceFile::from_text("a.py", "def f(a):\n    return a == None\n", None);
-        let target = engine.analyze_files(std::slice::from_ref(&f)).into_iter().find(|x| x.rule_id == "py.none_equality").unwrap();
-        let v = verify(&engine, &f, "def f(a):\n    return a is None and pritn(a)\n", &target);
+        let target = engine
+            .analyze_files(std::slice::from_ref(&f))
+            .into_iter()
+            .find(|x| x.rule_id == "py.none_equality")
+            .unwrap();
+        let v = verify(
+            &engine,
+            &f,
+            "def f(a):\n    return a is None and pritn(a)\n",
+            &target,
+        );
         assert!(v.target_resolved);
         assert_eq!(v.status, "FAIL");
         assert!(!v.new_findings.is_empty());

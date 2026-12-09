@@ -53,7 +53,17 @@ pub fn parse(l: Lang, text: &str) -> Option<Tree> {
     let start = std::time::Instant::now();
     let mut cb = |_: &tree_sitter::ParseState| start.elapsed().as_secs() >= PARSE_TIMEOUT_SECS;
     let opts = tree_sitter::ParseOptions::new().progress_callback(&mut cb);
-    p.parse_with_options(&mut |i, _| if i < text.len() { &text.as_bytes()[i..] } else { &[] }, None, Some(opts))
+    p.parse_with_options(
+        &mut |i, _| {
+            if i < text.len() {
+                &text.as_bytes()[i..]
+            } else {
+                &[]
+            }
+        },
+        None,
+        Some(opts),
+    )
 }
 
 thread_local! {
@@ -89,9 +99,24 @@ impl Analyzer for SyntaxAnalyzer {
         matches!(f.kind, FileKind::Code(_))
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
-        let FileKind::Code(lang) = f.kind else { return vec![] };
+        let FileKind::Code(lang) = f.kind else {
+            return vec![];
+        };
         let Some(tree) = parse_file(lang, f) else {
-            return vec![Finding::new("syntax.not_parsed", "syntax", Category::Unsupported, Severity::Info, Confidence::Verified, format!("File not parsed (larger than {} MiB or parser timeout)", MAX_PARSE_BYTES / 1_048_576), &f.path, 1, 1)];
+            return vec![Finding::new(
+                "syntax.not_parsed",
+                "syntax",
+                Category::Unsupported,
+                Severity::Info,
+                Confidence::Verified,
+                format!(
+                    "File not parsed (larger than {} MiB or parser timeout)",
+                    MAX_PARSE_BYTES / 1_048_576
+                ),
+                &f.path,
+                1,
+                1,
+            )];
         };
         let mut out = vec![];
         collect_errors(tree.root_node(), f, lang, &mut out);
@@ -109,7 +134,17 @@ fn collect_errors(n: Node, f: &SourceFile, lang: Lang, out: &mut Vec<Finding>) {
     if n.is_missing() {
         let (l, c) = f.pos(n.start_byte());
         let what = n.kind();
-        let mut fd = Finding::new("syntax.missing", "syntax", Category::Syntax, Severity::High, grammar_confidence(lang), format!("{} syntax error: missing `{}`", lang.name(), what), &f.path, l, c);
+        let mut fd = Finding::new(
+            "syntax.missing",
+            "syntax",
+            Category::Syntax,
+            Severity::High,
+            grammar_confidence(lang),
+            format!("{} syntax error: missing `{}`", lang.name(), what),
+            &f.path,
+            l,
+            c,
+        );
         fd = fd
             .explain(format!("The {} parser expected `{}` here but did not find it. The code cannot be compiled or interpreted as written.", lang.name(), what))
             .cause(format!("Missing `{}`.", what), "Incomplete statement or unbalanced delimiter.")
@@ -126,7 +161,13 @@ fn collect_errors(n: Node, f: &SourceFile, lang: Lang, out: &mut Vec<Finding>) {
     if n.is_error() {
         let (l, c) = f.pos(n.start_byte());
         let (el, ec) = f.pos(n.end_byte());
-        let snippet: String = node_text(n, &f.text).lines().next().unwrap_or("").chars().take(40).collect();
+        let snippet: String = node_text(n, &f.text)
+            .lines()
+            .next()
+            .unwrap_or("")
+            .chars()
+            .take(40)
+            .collect();
         let fd = Finding::new("syntax.error", "syntax", Category::Syntax, Severity::High, grammar_confidence(lang), format!("{} syntax error near `{}`", lang.name(), snippet.trim()), &f.path, l, c)
             .end(el, ec)
             .explain(format!("The {} parser could not match this code to any valid construct. Everything inside the highlighted range was skipped during error recovery.", lang.name()))
@@ -178,7 +219,11 @@ mod tests {
             ("a.py", "def f(:\n    return 1\n", 1),
             ("a.js", "function f() {\n  let x = ;\n}\n", 2),
             ("a.ts", "let x: number = 1\nfunction (\n", 2),
-            ("a.java", "class A {\n  void f() {\n    int x = 1\n  }\n}\n", 3),
+            (
+                "a.java",
+                "class A {\n  void f() {\n    int x = 1\n  }\n}\n",
+                3,
+            ),
             ("a.go", "package main\nfunc main() {\n  x := \n}\n", 3),
             ("a.rs", "fn main() {\n    let x = ;\n}\n", 2),
             ("a.c", "int main() {\n  return 0\n}\n", 2),
@@ -191,12 +236,24 @@ mod tests {
         for (name, src, line) in cases {
             let r = errs(name, src);
             assert!(!r.is_empty(), "no error for {}", name);
-            assert!(r.iter().any(|f| f.line <= *line + 1 && f.line >= line.saturating_sub(1).max(1)), "{} wrong line: {:?}", name, r.iter().map(|f| (f.line, &f.title)).collect::<Vec<_>>());
+            assert!(
+                r.iter()
+                    .any(|f| f.line <= *line + 1 && f.line >= line.saturating_sub(1).max(1)),
+                "{} wrong line: {:?}",
+                name,
+                r.iter().map(|f| (f.line, &f.title)).collect::<Vec<_>>()
+            );
         }
     }
     #[test]
     fn clean_code_has_no_syntax_errors() {
-        for (name, src) in [("a.py", "def f(a):\n    return a\n"), ("a.js", "export const f = (a) => a ?? 1;\n"), ("a.go", "package main\nfunc main() {}\n"), ("a.rs", "fn main() { println!(\"x\"); }\n"), ("a.java", "class A { int f() { return 1; } }\n")] {
+        for (name, src) in [
+            ("a.py", "def f(a):\n    return a\n"),
+            ("a.js", "export const f = (a) => a ?? 1;\n"),
+            ("a.go", "package main\nfunc main() {}\n"),
+            ("a.rs", "fn main() { println!(\"x\"); }\n"),
+            ("a.java", "class A { int f() { return 1; } }\n"),
+        ] {
             assert!(errs(name, src).is_empty(), "false positive for {}", name);
         }
     }

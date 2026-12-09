@@ -54,7 +54,20 @@ pub struct Diag {
 
 impl Diag {
     fn new(rule: &'static str, title: impl Into<String>, start: usize, end: usize) -> Self {
-        Diag { rule, title: title.into(), start, end, explanation: String::new(), cause: String::new(), fix_text: String::new(), steps: vec![], edits: vec![], fix_description: String::new(), side_effects: "None: the parsed value is what the author intended.".into(), tolerated: false }
+        Diag {
+            rule,
+            title: title.into(),
+            start,
+            end,
+            explanation: String::new(),
+            cause: String::new(),
+            fix_text: String::new(),
+            steps: vec![],
+            edits: vec![],
+            fix_description: String::new(),
+            side_effects: "None: the parsed value is what the author intended.".into(),
+            tolerated: false,
+        }
     }
     fn explain(mut self, s: impl Into<String>) -> Self {
         self.explanation = s.into();
@@ -84,7 +97,11 @@ impl Diag {
 }
 
 fn ed(start: usize, end: usize, r: impl Into<String>) -> TextEdit {
-    TextEdit { start, end, replacement: r.into() }
+    TextEdit {
+        start,
+        end,
+        replacement: r.into(),
+    }
 }
 
 /// Files whose consumers officially accept comments (JSONC) and, for .NET, trailing commas.
@@ -101,7 +118,10 @@ pub enum Dialect {
 pub fn dialect_for(path: &str) -> Dialect {
     let p = path.replace('\\', "/").to_ascii_lowercase();
     let base = p.rsplit('/').next().unwrap_or(&p);
-    if base.starts_with("appsettings") || base == "launchsettings.json" || base.ends_with(".runtimeconfig.template.json") {
+    if base.starts_with("appsettings")
+        || base == "launchsettings.json"
+        || base.ends_with(".runtimeconfig.template.json")
+    {
         return Dialect::DotNet;
     }
     if base.ends_with(".jsonc")
@@ -112,7 +132,10 @@ pub fn dialect_for(path: &str) -> Dialect {
         || base == "devcontainer.json"
         || base == ".eslintrc.json"
         || base == ".babelrc"
-        || (base == "settings.json" && (p.contains("windowsterminal") || p.contains("windows terminal") || p.contains("code/user")))
+        || (base == "settings.json"
+            && (p.contains("windowsterminal")
+                || p.contains("windows terminal")
+                || p.contains("code/user")))
         || base == "keybindings.json"
     {
         return Dialect::Jsonc;
@@ -131,7 +154,8 @@ pub fn windows_pathish(s: &str) -> bool {
         || s.contains("\\Program Files")
         || s.contains("\\Windows\\")
         || s.contains("\\AppData\\")
-        || (s.contains('\\') && (s.contains("Server=") || s.contains("Data Source=") || s.contains("server=")))
+        || (s.contains('\\')
+            && (s.contains("Server=") || s.contains("Data Source=") || s.contains("server=")))
 }
 
 struct Lexer<'a> {
@@ -163,7 +187,8 @@ impl<'a> Lexer<'a> {
             let n = c.len_utf8();
             match c {
                 ' ' | '\t' | '\n' | '\r' => self.i += n,
-                '\u{00A0}' | '\u{200B}' | '\u{FEFF}' | '\u{2007}' | '\u{202F}' | '\u{3000}' | '\u{2060}' => {
+                '\u{00A0}' | '\u{200B}' | '\u{FEFF}' | '\u{2007}' | '\u{202F}' | '\u{3000}'
+                | '\u{2060}' => {
                     invisible.push((s, s + n, c));
                     self.i += n;
                 }
@@ -198,7 +223,10 @@ impl<'a> Lexer<'a> {
                 '/' if self.peek_at(1) == Some('/') => self.line_comment(),
                 '#' => self.line_comment(),
                 '/' if self.peek_at(1) == Some('*') => {
-                    let e = self.t[s + 2..].find("*/").map(|x| s + 2 + x + 2).unwrap_or(self.t.len());
+                    let e = self.t[s + 2..]
+                        .find("*/")
+                        .map(|x| s + 2 + x + 2)
+                        .unwrap_or(self.t.len());
                     self.comments.push((s, e));
                     self.i = e;
                 }
@@ -217,11 +245,26 @@ impl<'a> Lexer<'a> {
             let name = match c {
                 '\u{00A0}' => "non-breaking space (U+00A0)",
                 '\u{200B}' => "zero-width space (U+200B)",
-                '\u{FEFF}' => "byte-order mark / zero-width no-break space (U+FEFF) inside the text",
+                '\u{FEFF}' => {
+                    "byte-order mark / zero-width no-break space (U+FEFF) inside the text"
+                }
                 '\u{3000}' => "ideographic space (U+3000)",
                 _ => "invisible Unicode space",
             };
-            let edits = invisible.iter().map(|&(s, e, c)| ed(s, e, if c == '\u{200B}' || c == '\u{FEFF}' || c == '\u{2060}' { "" } else { " " })).collect();
+            let edits = invisible
+                .iter()
+                .map(|&(s, e, c)| {
+                    ed(
+                        s,
+                        e,
+                        if c == '\u{200B}' || c == '\u{FEFF}' || c == '\u{2060}' {
+                            ""
+                        } else {
+                            " "
+                        },
+                    )
+                })
+                .collect();
             self.diags.push(
                 Diag::new("json.invisible_whitespace", format!("Invisible character outside strings: {} ({} occurrence(s))", name, invisible.len()), s, e)
                     .explain("JSON only allows space, tab, line feed and carriage return between tokens. This character looks like a space in an editor, but every JSON parser rejects it with a confusing \"unexpected character\" error at a position that appears to be empty.")
@@ -236,8 +279,15 @@ impl<'a> Lexer<'a> {
 
     fn line_comment(&mut self) {
         let s = self.i;
-        let e = self.t[s..].find('\n').map(|x| s + x).unwrap_or(self.t.len());
-        let e = if self.t[s..e].ends_with('\r') { e - 1 } else { e };
+        let e = self.t[s..]
+            .find('\n')
+            .map(|x| s + x)
+            .unwrap_or(self.t.len());
+        let e = if self.t[s..e].ends_with('\r') {
+            e - 1
+        } else {
+            e
+        };
         self.comments.push((s, e));
         self.i = e;
     }
@@ -303,7 +353,11 @@ impl<'a> Lexer<'a> {
                 }
                 continue;
             }
-            let is_close = if smart { SMART_DQ.contains(&c) || SMART_SQ.contains(&c) || c == '"' } else { c == open };
+            let is_close = if smart {
+                SMART_DQ.contains(&c) || SMART_SQ.contains(&c) || c == '"'
+            } else {
+                c == open
+            };
             if is_close {
                 closed = Some(i);
                 close_len = n;
@@ -348,7 +402,11 @@ impl<'a> Lexer<'a> {
         }
 
         if smart || single {
-            let what = if smart { "typographic (smart) quotes" } else { "single quotes" };
+            let what = if smart {
+                "typographic (smart) quotes"
+            } else {
+                "single quotes"
+            };
             let mut inner = String::new();
             let mut chars = body.chars().peekable();
             while let Some(c) = chars.next() {
@@ -462,7 +520,11 @@ struct Parser<'a> {
 }
 
 fn line_of(t: &str, off: usize) -> usize {
-    t[..off.min(t.len())].bytes().filter(|&b| b == b'\n').count() + 1
+    t[..off.min(t.len())]
+        .bytes()
+        .filter(|&b| b == b'\n')
+        .count()
+        + 1
 }
 
 impl<'a> Parser<'a> {
@@ -498,7 +560,16 @@ impl<'a> Parser<'a> {
             "True" => Some(("true", "Python boolean True")),
             "False" => Some(("false", "Python boolean False")),
             "None" => Some(("null", "Python None")),
-            "TRUE" | "FALSE" | "NULL" | "Null" => Some((if w.eq_ignore_ascii_case("true") { "true" } else if w.eq_ignore_ascii_case("false") { "false" } else { "null" }, "upper-case literal")),
+            "TRUE" | "FALSE" | "NULL" | "Null" => Some((
+                if w.eq_ignore_ascii_case("true") {
+                    "true"
+                } else if w.eq_ignore_ascii_case("false") {
+                    "false"
+                } else {
+                    "null"
+                },
+                "upper-case literal",
+            )),
             "undefined" => Some(("null", "JavaScript undefined")),
             _ => None,
         };
@@ -548,33 +619,96 @@ impl<'a> Parser<'a> {
 
     fn number(&mut self, tk: &Token) {
         let w = self.txt(tk);
-        static NUM: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$").unwrap());
+        static NUM: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| {
+            regex::Regex::new(r"^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$").unwrap()
+        });
         if NUM.is_match(w) {
             return;
         }
-        let (rule, title, fix, why): (&'static str, String, Option<String>, &str) = if let Some(h) = w.strip_prefix("0x").or_else(|| w.strip_prefix("0X")) {
+        let (rule, title, fix, why): (&'static str, String, Option<String>, &str) = if let Some(h) =
+            w.strip_prefix("0x").or_else(|| w.strip_prefix("0X"))
+        {
             match u64::from_str_radix(h, 16) {
-                Ok(v) => ("json.hex_number", format!("Hexadecimal number {} is not allowed", w), Some(v.to_string()), "JSON numbers are decimal only; 0x… is JavaScript syntax."),
-                Err(_) => ("json.bad_number", format!("Malformed number {}", w), None, "This is not a valid JSON number."),
+                Ok(v) => (
+                    "json.hex_number",
+                    format!("Hexadecimal number {} is not allowed", w),
+                    Some(v.to_string()),
+                    "JSON numbers are decimal only; 0x… is JavaScript syntax.",
+                ),
+                Err(_) => (
+                    "json.bad_number",
+                    format!("Malformed number {}", w),
+                    None,
+                    "This is not a valid JSON number.",
+                ),
             }
         } else if let Some(rest) = w.strip_prefix('+') {
-            ("json.bad_number", format!("Number {} has a leading +", w), Some(rest.to_string()), "JSON does not allow a leading plus sign.")
+            (
+                "json.bad_number",
+                format!("Number {} has a leading +", w),
+                Some(rest.to_string()),
+                "JSON does not allow a leading plus sign.",
+            )
         } else if w.starts_with('.') || w.starts_with("-.") {
-            ("json.bad_number", format!("Number {} has no digit before the decimal point", w), Some(w.replacen('.', "0.", 1)), "JSON requires at least one digit before the decimal point (0.5, not .5).")
-        } else if w.ends_with('.') && w[..w.len() - 1].chars().all(|c| c.is_ascii_digit() || c == '-') {
-            ("json.bad_number", format!("Number {} ends with a decimal point", w), Some(w.trim_end_matches('.').to_string()), "JSON requires digits after the decimal point.")
-        } else if (w.starts_with('0') || w.starts_with("-0")) && w.trim_start_matches('-').len() > 1 && w.trim_start_matches('-').chars().nth(1).is_some_and(|c| c.is_ascii_digit()) {
+            (
+                "json.bad_number",
+                format!("Number {} has no digit before the decimal point", w),
+                Some(w.replacen('.', "0.", 1)),
+                "JSON requires at least one digit before the decimal point (0.5, not .5).",
+            )
+        } else if w.ends_with('.')
+            && w[..w.len() - 1]
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '-')
+        {
+            (
+                "json.bad_number",
+                format!("Number {} ends with a decimal point", w),
+                Some(w.trim_end_matches('.').to_string()),
+                "JSON requires digits after the decimal point.",
+            )
+        } else if (w.starts_with('0') || w.starts_with("-0"))
+            && w.trim_start_matches('-').len() > 1
+            && w.trim_start_matches('-')
+                .chars()
+                .nth(1)
+                .is_some_and(|c| c.is_ascii_digit())
+        {
             let neg = w.starts_with('-');
             let t = w.trim_start_matches('-').trim_start_matches('0');
-            let t = if t.is_empty() || t.starts_with('.') { format!("0{}", t) } else { t.to_string() };
+            let t = if t.is_empty() || t.starts_with('.') {
+                format!("0{}", t)
+            } else {
+                t.to_string()
+            };
             ("json.leading_zero", format!("Number {} has a leading zero", w), Some(format!("{}{}", if neg { "-" } else { "" }, t)), "JSON forbids leading zeros because they were historically read as octal. If this is an identifier such as a postcode, phone number or account code, it should be a string.")
         } else {
-            ("json.bad_number", format!("Malformed number {}", w.chars().take(40).collect::<String>()), None, "This token starts like a number but is not a valid JSON number.")
+            (
+                "json.bad_number",
+                format!(
+                    "Malformed number {}",
+                    w.chars().take(40).collect::<String>()
+                ),
+                None,
+                "This token starts like a number but is not a valid JSON number.",
+            )
         };
-        let mut d = Diag::new(rule, title, tk.s, tk.e).explain(why).cause("Hand-edited value or a value written by non-JSON code.").recommend("Write the number in plain decimal form, or quote it if it is an identifier.");
+        let mut d = Diag::new(rule, title, tk.s, tk.e)
+            .explain(why)
+            .cause("Hand-edited value or a value written by non-JSON code.")
+            .recommend(
+                "Write the number in plain decimal form, or quote it if it is an identifier.",
+            );
         if let Some(f) = fix {
-            let alt = if rule == "json.leading_zero" { "If the zeros are significant (postcode, code), quote the value instead of applying this fix." } else { "Check the consumer still receives the intended value." };
-            d = d.steps(&["Apply the fix.", alt]).edit(format!("Rewrite as {}", f), vec![ed(tk.s, tk.e, f)]).side(alt.to_string());
+            let alt = if rule == "json.leading_zero" {
+                "If the zeros are significant (postcode, code), quote the value instead of applying this fix."
+            } else {
+                "Check the consumer still receives the intended value."
+            };
+            d = d
+                .steps(&["Apply the fix.", alt])
+                .edit(format!("Rewrite as {}", f), vec![ed(tk.s, tk.e, f)])
+                .side(alt.to_string());
         }
         self.diags.push(d);
     }
@@ -607,11 +741,16 @@ impl<'a> Parser<'a> {
             Tk::Other => {
                 let c = self.txt(&tk).to_string();
                 self.diags.push(
-                    Diag::new("json.unexpected_character", format!("Unexpected character '{}'", c), tk.s, tk.e)
-                        .explain("This character cannot start a JSON value.")
-                        .cause("Stray character, copy/paste residue, or a non-JSON syntax element.")
-                        .recommend("Remove the character or replace it with the intended value.")
-                        .steps(&["Look at the context and remove the stray character."]),
+                    Diag::new(
+                        "json.unexpected_character",
+                        format!("Unexpected character '{}'", c),
+                        tk.s,
+                        tk.e,
+                    )
+                    .explain("This character cannot start a JSON value.")
+                    .cause("Stray character, copy/paste residue, or a non-JSON syntax element.")
+                    .recommend("Remove the character or replace it with the intended value.")
+                    .steps(&["Look at the context and remove the stray character."]),
                 );
                 self.i += 1;
                 Some(tk.e)
@@ -660,7 +799,11 @@ impl<'a> Parser<'a> {
             }
             if tk.k == Tk::Comma {
                 if expecting {
-                    let what = if first { "directly after the opening bracket" } else { "twice in a row" };
+                    let what = if first {
+                        "directly after the opening bracket"
+                    } else {
+                        "twice in a row"
+                    };
                     self.diags.push(
                         Diag::new("json.extra_comma", format!("Comma {} (empty element)", what), tk.s, tk.e)
                             .explain("Each comma must separate two values. A doubled comma or a comma right after '{' / '[' leaves an empty element, which JSON does not allow.")
@@ -680,10 +823,15 @@ impl<'a> Parser<'a> {
             if !Self::starts_value(tk.k) && tk.k != Tk::Other {
                 // ':' or '=' where a key/value was expected.
                 self.diags.push(
-                    Diag::new("json.unexpected_token", format!("Unexpected '{}'", self.txt(&tk)), tk.s, tk.e)
-                        .explain("This punctuation is not allowed at this position.")
-                        .recommend("Remove it or add the missing key/value before it.")
-                        .steps(&["Check the property just before this position."]),
+                    Diag::new(
+                        "json.unexpected_token",
+                        format!("Unexpected '{}'", self.txt(&tk)),
+                        tk.s,
+                        tk.e,
+                    )
+                    .explain("This punctuation is not allowed at this position.")
+                    .recommend("Remove it or add the missing key/value before it.")
+                    .steps(&["Check the property just before this position."]),
                 );
                 self.i += 1;
                 continue;
@@ -730,11 +878,18 @@ impl<'a> Parser<'a> {
                     Some(k) if Self::starts_value(k) => {
                         let nx = self.peek().unwrap().clone();
                         self.diags.push(
-                            Diag::new("json.missing_colon", "Missing ':' after property name", key_end, nx.s)
-                                .explain("A property name must be followed by a colon and then the value.")
-                                .recommend("Insert ':' after the name.")
-                                .steps(&["Apply the fix."])
-                                .edit("Insert ':'", vec![ed(key_end, key_end, ":")]),
+                            Diag::new(
+                                "json.missing_colon",
+                                "Missing ':' after property name",
+                                key_end,
+                                nx.s,
+                            )
+                            .explain(
+                                "A property name must be followed by a colon and then the value.",
+                            )
+                            .recommend("Insert ':' after the name.")
+                            .steps(&["Apply the fix."])
+                            .edit("Insert ':'", vec![ed(key_end, key_end, ":")]),
                         );
                     }
                     _ => {
@@ -795,7 +950,12 @@ impl<'a> Parser<'a> {
         }
         // Unclosed containers at EOF.
         if !self.stack.is_empty() {
-            let closers: String = self.stack.iter().rev().map(|&(_, o)| if o { '}' } else { ']' }).collect();
+            let closers: String = self
+                .stack
+                .iter()
+                .rev()
+                .map(|&(_, o)| if o { '}' } else { ']' })
+                .collect();
             let (ti, o) = self.stack[0];
             let opener = self.toks[ti].clone();
             let innermost = self.toks[self.stack.last().unwrap().0].clone();
@@ -808,7 +968,11 @@ impl<'a> Parser<'a> {
                 .edit(format!("Append the missing closer(s) {}", closers), vec![ed(at, at, format!("\n{}", closers))])
                 .side("If the file was truncated, the repaired document parses but data written after the cut-off point is still missing.");
             if opener.s != innermost.s {
-                d.cause = format!("{} The outermost unclosed container starts on line {}.", d.cause, line_of(self.t, opener.s));
+                d.cause = format!(
+                    "{} The outermost unclosed container starts on line {}.",
+                    d.cause,
+                    line_of(self.t, opener.s)
+                );
             }
             self.diags.push(d);
         } else if let Some(_end) = first_end {
@@ -817,7 +981,11 @@ impl<'a> Parser<'a> {
                 if matches!(tk.k, Tk::RBrace | Tk::RBrack) {
                     let rest: Vec<Token> = self.toks[self.i..].to_vec();
                     let only_closers = rest.iter().all(|t| matches!(t.k, Tk::RBrace | Tk::RBrack));
-                    let edits = if only_closers { rest.iter().map(|t| ed(t.s, t.e, "")).collect() } else { vec![ed(tk.s, tk.e, "")] };
+                    let edits = if only_closers {
+                        rest.iter().map(|t| ed(t.s, t.e, "")).collect()
+                    } else {
+                        vec![ed(tk.s, tk.e, "")]
+                    };
                     self.diags.push(
                         Diag::new("json.extra_closing_bracket", format!("Extra closing '{}' after the end of the document", self.txt(&tk)), tk.s, tk.e)
                             .explain("The top-level value is already complete at this point, so this bracket has no matching opener.")
@@ -849,14 +1017,31 @@ pub struct Diagnosis {
 
 /// Run the tolerant lexer + parser. `text` is the decoded document (BOM already removed).
 pub fn diagnose(text: &str) -> Diagnosis {
-    let lx = Lexer { t: text, i: 0, toks: vec![], diags: vec![], comments: vec![] };
+    let lx = Lexer {
+        t: text,
+        i: 0,
+        toks: vec![],
+        diags: vec![],
+        comments: vec![],
+    };
     let (toks, mut diags, comments) = lx.run();
-    let p = Parser { t: text, toks, i: 0, diags: vec![], stack: vec![], depth_exceeded: false };
+    let p = Parser {
+        t: text,
+        toks,
+        i: 0,
+        diags: vec![],
+        stack: vec![],
+        depth_exceeded: false,
+    };
     let (pd, too_deep) = p.run();
     diags.extend(pd);
     diags.sort_by_key(|d| d.start);
     diags.truncate(200);
-    Diagnosis { diags, comments, too_deep }
+    Diagnosis {
+        diags,
+        comments,
+        too_deep,
+    }
 }
 
 /// Merge non-overlapping edits from all diagnostics (for a combined repair).
@@ -866,7 +1051,10 @@ pub fn combined_edits(diags: &[Diag]) -> Vec<TextEdit> {
     let mut out: Vec<TextEdit> = vec![];
     for e in all {
         if let Some(last) = out.last() {
-            if e.start < last.end || (e.start == last.start && e.end == last.end) || (e.start == e.end && e.start == last.end && last.start == last.end) {
+            if e.start < last.end
+                || (e.start == last.start && e.end == last.end)
+                || (e.start == e.end && e.start == last.end && last.start == last.end)
+            {
                 continue;
             }
         }
@@ -892,7 +1080,10 @@ mod tests {
         let t = r#"{"log": "C:\Users\app\logs", "ok": "C:\\x"}"#;
         assert_eq!(rules(t), vec!["json.windows_path_backslash"]);
         assert!(valid(&repaired(t)));
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&repaired(t)).unwrap()["log"], "C:\\Users\\app\\logs");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&repaired(t)).unwrap()["log"],
+            "C:\\Users\\app\\logs"
+        );
         let t = r#"{"cs": "Server=.\SQLEXPRESS;Database=App"}"#;
         assert_eq!(rules(t), vec!["json.windows_path_backslash"]);
         // valid JSON but wrong meaning
@@ -905,7 +1096,14 @@ mod tests {
     fn many_errors_in_one_pass_and_full_repair() {
         let t = "{\n  // comment\n  name: 'app',\n  \"debug\": True\n  \"port\": 08080,\n  \"tags\": [1, 2,],\n}\n";
         let r = rules(t);
-        for x in ["json.unquoted_key", "json.single_quotes", "json.non_json_literal", "json.missing_comma", "json.leading_zero", "json.trailing_comma"] {
+        for x in [
+            "json.unquoted_key",
+            "json.single_quotes",
+            "json.non_json_literal",
+            "json.missing_comma",
+            "json.leading_zero",
+            "json.trailing_comma",
+        ] {
             assert!(r.contains(&x), "{} missing in {:?}", x, r);
         }
         let d = diagnose(t);
@@ -923,15 +1121,24 @@ mod tests {
         assert_eq!(rules("{\"a\": 1}}"), vec!["json.extra_closing_bracket"]);
         assert!(valid(&repaired("{\"a\": 1}}")));
         assert!(valid(&repaired("{\"a\": {\"b\": [1\n")));
-        assert_eq!(rules("{\"a\": 1}\n{\"a\": 2}\n"), vec!["json.multiple_values"]);
+        assert_eq!(
+            rules("{\"a\": 1}\n{\"a\": 2}\n"),
+            vec!["json.multiple_values"]
+        );
     }
     #[test]
     fn smart_quotes_literals_numbers_whitespace() {
         assert_eq!(rules("{\u{201C}a\u{201D}: 1}"), vec!["json.smart_quotes"]);
         assert!(valid(&repaired("{\u{201C}a\u{201D}: \u{201C}x\u{201D}}")));
-        assert_eq!(rules("{\"a\": NaN, \"b\": 0x1F, \"c\": .5, \"d\": +1, \"e\": undefined}").len(), 5);
+        assert_eq!(
+            rules("{\"a\": NaN, \"b\": 0x1F, \"c\": .5, \"d\": +1, \"e\": undefined}").len(),
+            5
+        );
         assert!(valid(&repaired("{\"a\": 0x1F, \"c\": .5, \"d\": +1}")));
-        assert_eq!(rules("{\"a\":\u{00A0}1}"), vec!["json.invisible_whitespace"]);
+        assert_eq!(
+            rules("{\"a\":\u{00A0}1}"),
+            vec!["json.invisible_whitespace"]
+        );
         assert!(valid(&repaired("{\"a\":\u{00A0}1}")));
         assert_eq!(rules("{\"a\" = 1}"), vec!["json.equals_instead_of_colon"]);
         assert_eq!(rules("{\"a\": \"x\ty\"}"), vec!["json.control_character"]);
@@ -940,13 +1147,22 @@ mod tests {
     }
     #[test]
     fn valid_documents_produce_nothing() {
-        for t in ["{}", "[]", "{\"a\": [1, -2.5e3, true, null, {\"b\": \"\\u00e9\\n\"}]}", "\"s\"", "  42  "] {
+        for t in [
+            "{}",
+            "[]",
+            "{\"a\": [1, -2.5e3, true, null, {\"b\": \"\\u00e9\\n\"}]}",
+            "\"s\"",
+            "  42  ",
+        ] {
             assert!(rules(t).is_empty(), "{} -> {:?}", t, rules(t));
         }
     }
     #[test]
     fn dialects() {
-        assert_eq!(dialect_for("src/appsettings.Development.json"), Dialect::DotNet);
+        assert_eq!(
+            dialect_for("src/appsettings.Development.json"),
+            Dialect::DotNet
+        );
         assert_eq!(dialect_for("proj/.vscode/launch.json"), Dialect::Jsonc);
         assert_eq!(dialect_for("tsconfig.base.json"), Dialect::Jsonc);
         assert_eq!(dialect_for("package.json"), Dialect::Strict);

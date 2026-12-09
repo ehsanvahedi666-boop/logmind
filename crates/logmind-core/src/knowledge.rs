@@ -38,7 +38,15 @@ macro_rules! sig {
     };
 }
 
-const DOWNSTREAM: &[&str] = &["http.5xx", "net.timeout", "retry", "null.reference", "process.crash", "db.pool_exhausted", "generic.error"];
+const DOWNSTREAM: &[&str] = &[
+    "http.5xx",
+    "net.timeout",
+    "retry",
+    "null.reference",
+    "process.crash",
+    "db.pool_exhausted",
+    "generic.error",
+];
 
 pub static SIGNATURES: Lazy<Vec<Signature>> = Lazy::new(|| {
     use Kind::*;
@@ -149,7 +157,10 @@ pub fn can_cause(a: &str, b: &str) -> bool {
         return false;
     }
     match get(a) {
-        Some(s) => s.causes.contains(&b) || (s.kind == Kind::Root && DOWNSTREAM.contains(&b) && b != "db.pool_exhausted"),
+        Some(s) => {
+            s.causes.contains(&b)
+                || (s.kind == Kind::Root && DOWNSTREAM.contains(&b) && b != "db.pool_exhausted")
+        }
         None => false,
     }
 }
@@ -171,7 +182,10 @@ mod tests {
         assert_eq!(ids("psycopg2.OperationalError: could not connect to server: Connection refused (127.0.0.1:5432)"), vec!["db.connection_refused"]);
         assert!(ids("write /var/lib/x: no space left on device").contains(&"disk.full"));
         assert!(ids("GET /api 503 Service Unavailable").contains(&"http.5xx"));
-        assert!(ids("TypeError: Cannot read properties of undefined (reading 'id')").contains(&"null.reference"));
+        assert!(
+            ids("TypeError: Cannot read properties of undefined (reading 'id')")
+                .contains(&"null.reference")
+        );
         assert!(ids("INFO server started").is_empty());
         assert!(can_cause("disk.full", "db.connection_refused"));
         assert!(can_cause("db.connection_refused", "http.5xx"));

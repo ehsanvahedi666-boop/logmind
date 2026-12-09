@@ -3,11 +3,13 @@
 pub mod code;
 pub mod document;
 pub mod eventlog;
+pub mod hygiene;
 pub mod json_doctor;
 pub mod log;
 pub mod manifest;
 pub mod security;
 pub mod structured;
+pub mod winfiles;
 
 use crate::detect::FileKind;
 use crate::input::SourceFile;
@@ -41,6 +43,8 @@ pub fn registry() -> Vec<Box<dyn Analyzer>> {
         Box::new(eventlog::EventLogAnalyzer),
         Box::new(log::LogAnalyzer),
         Box::new(document::DocumentAnalyzer),
+        Box::new(hygiene::HygieneAnalyzer),
+        Box::new(winfiles::WinFilesAnalyzer),
     ]
 }
 
@@ -48,9 +52,14 @@ pub fn registry() -> Vec<Box<dyn Analyzer>> {
 pub fn support_level(kind: FileKind) -> &'static str {
     use crate::detect::Lang::*;
     match kind {
-        FileKind::Code(Python) | FileKind::Code(JavaScript) | FileKind::Code(TypeScript) | FileKind::Code(Tsx) => "full-parser+semantic",
+        FileKind::Code(Python)
+        | FileKind::Code(JavaScript)
+        | FileKind::Code(TypeScript)
+        | FileKind::Code(Tsx) => "full-parser+semantic",
         FileKind::Code(_) => "parser+security-rules",
-        FileKind::Json | FileKind::Yaml | FileKind::Toml | FileKind::Xml | FileKind::Csv => "parser",
+        FileKind::Json | FileKind::Yaml | FileKind::Toml | FileKind::Xml | FileKind::Csv => {
+            "parser"
+        }
         FileKind::Ini | FileKind::Env => "parser (built-in)",
         FileKind::Log => "log-engine",
         FileKind::Markdown => "structure-checks",

@@ -100,10 +100,20 @@ pub struct Evidence {
 
 impl Evidence {
     pub fn new(kind: &str, text: impl Into<String>) -> Self {
-        Evidence { kind: kind.into(), text: text.into(), file: None, line: None }
+        Evidence {
+            kind: kind.into(),
+            text: text.into(),
+            file: None,
+            line: None,
+        }
     }
     pub fn at(kind: &str, text: impl Into<String>, file: &str, line: u32) -> Self {
-        Evidence { kind: kind.into(), text: text.into(), file: Some(file.into()), line: Some(line) }
+        Evidence {
+            kind: kind.into(),
+            text: text.into(),
+            file: Some(file.into()),
+            line: Some(line),
+        }
     }
 }
 
@@ -128,8 +138,17 @@ pub struct FixProposal {
 }
 
 impl FixProposal {
-    pub fn new(description: impl Into<String>, edits: Vec<TextEdit>, side_effects: impl Into<String>) -> Self {
-        FixProposal { description: description.into(), edits, side_effects: side_effects.into(), output_encoding: None }
+    pub fn new(
+        description: impl Into<String>,
+        edits: Vec<TextEdit>,
+        side_effects: impl Into<String>,
+    ) -> Self {
+        FixProposal {
+            description: description.into(),
+            edits,
+            side_effects: side_effects.into(),
+            output_encoding: None,
+        }
     }
 }
 
@@ -170,7 +189,17 @@ pub struct Finding {
 
 impl Finding {
     /// Builder with mandatory fields; the rest has safe defaults.
-    pub fn new(rule_id: &str, analyzer: &str, category: Category, severity: Severity, confidence: Confidence, title: impl Into<String>, file: &str, line: u32, column: u32) -> Self {
+    pub fn new(
+        rule_id: &str,
+        analyzer: &str,
+        category: Category,
+        severity: Severity,
+        confidence: Confidence,
+        title: impl Into<String>,
+        file: &str,
+        line: u32,
+        column: u32,
+    ) -> Self {
         let title = title.into();
         let source = match confidence {
             Confidence::Verified => Source::Parser,
@@ -198,8 +227,13 @@ impl Finding {
             recommended_fix: String::new(),
             fix_steps: vec![],
             fix: None,
-            verification_method: "Re-run the analyzer on the file; the finding must no longer be reported.".into(),
-            verification_status: if confidence == Confidence::Verified { VerificationStatus::Verified } else { VerificationStatus::NotVerified },
+            verification_method:
+                "Re-run the analyzer on the file; the finding must no longer be reported.".into(),
+            verification_status: if confidence == Confidence::Verified {
+                VerificationStatus::Verified
+            } else {
+                VerificationStatus::NotVerified
+            },
             role: Role::Independent,
             related: vec![],
             source,
@@ -353,7 +387,10 @@ impl AnalysisResult {
 }
 
 pub fn now_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -365,16 +402,56 @@ mod tests {
     use super::*;
     #[test]
     fn ids_are_stable_and_distinct() {
-        let a = Finding::new("r1", "x", Category::Syntax, Severity::High, Confidence::Verified, "t", "a.py", 1, 1);
-        let b = Finding::new("r1", "x", Category::Syntax, Severity::High, Confidence::Verified, "t", "a.py", 1, 1);
-        let c = Finding::new("r1", "x", Category::Syntax, Severity::High, Confidence::Verified, "t", "a.py", 2, 1);
+        let a = Finding::new(
+            "r1",
+            "x",
+            Category::Syntax,
+            Severity::High,
+            Confidence::Verified,
+            "t",
+            "a.py",
+            1,
+            1,
+        );
+        let b = Finding::new(
+            "r1",
+            "x",
+            Category::Syntax,
+            Severity::High,
+            Confidence::Verified,
+            "t",
+            "a.py",
+            1,
+            1,
+        );
+        let c = Finding::new(
+            "r1",
+            "x",
+            Category::Syntax,
+            Severity::High,
+            Confidence::Verified,
+            "t",
+            "a.py",
+            2,
+            1,
+        );
         assert_eq!(a.id, b.id);
         assert_ne!(a.id, c.id);
         assert!(a.id.starts_with("LM-"));
     }
     #[test]
     fn severity_and_confidence_are_independent() {
-        let f = Finding::new("r", "x", Category::Security, Severity::Critical, Confidence::Low, "t", "a", 1, 1);
+        let f = Finding::new(
+            "r",
+            "x",
+            Category::Security,
+            Severity::Critical,
+            Confidence::Low,
+            "t",
+            "a",
+            1,
+            1,
+        );
         assert_eq!(f.severity, Severity::Critical);
         assert_eq!(f.confidence, Confidence::Low);
         assert_eq!(f.verification_status, VerificationStatus::NotVerified);

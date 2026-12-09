@@ -8,12 +8,18 @@ use std::sync::Arc;
 use tauri::{Manager, State};
 
 #[tauri::command]
-async fn api(state: State<'_, Arc<Service>>, method: String, params: Value) -> Result<Value, String> {
+async fn api(
+    state: State<'_, Arc<Service>>,
+    method: String,
+    params: Value,
+) -> Result<Value, String> {
     if method.len() > 64 || !method.starts_with("v1.") {
         return Err("unknown method".into());
     }
     let svc = state.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || svc.call(&method, params)).await.map_err(|_| "internal error".to_string())
+    tauri::async_runtime::spawn_blocking(move || svc.call(&method, params))
+        .await
+        .map_err(|_| "internal error".to_string())
 }
 
 fn main() {
@@ -21,7 +27,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
-            let svc = Service::new(&dir).map_err(|e| format!("cannot open data directory {}: {}", dir.display(), e))?;
+            let svc = Service::new(&dir)
+                .map_err(|e| format!("cannot open data directory {}: {}", dir.display(), e))?;
             app.manage(Arc::new(svc));
             Ok(())
         })

@@ -67,7 +67,10 @@ impl Lang {
     }
     pub fn all() -> &'static [Lang] {
         use Lang::*;
-        &[Python, JavaScript, TypeScript, Tsx, Html, Css, Php, Java, C, Cpp, CSharp, Rust, Go, Sql, Bash, PowerShell]
+        &[
+            Python, JavaScript, TypeScript, Tsx, Html, Css, Php, Java, C, Cpp, CSharp, Rust, Go,
+            Sql, Bash, PowerShell,
+        ]
     }
     pub fn line_comment(&self) -> &'static str {
         match self {
@@ -87,13 +90,32 @@ impl FileKind {
         }
     }
     pub fn is_text(&self) -> bool {
-        !matches!(self, FileKind::Pdf | FileKind::Docx | FileKind::Xlsx | FileKind::Binary)
+        !matches!(
+            self,
+            FileKind::Pdf | FileKind::Docx | FileKind::Xlsx | FileKind::Binary
+        )
     }
     /// Parse a user-supplied kind hint (used for pasted text).
     pub fn from_hint(s: &str) -> Option<FileKind> {
         let s = s.to_ascii_lowercase();
-        let s = s.strip_prefix("code(").and_then(|x| x.strip_suffix(')')).map(|x| x.to_string()).unwrap_or(s);
-        let s = if s == "javascript" { "js".to_string() } else if s == "typescript" { "ts".to_string() } else if s == "csharp" { "cs".to_string() } else if s == "cpp" { "cpp".to_string() } else if s == "powershell" { "ps1".to_string() } else { s };
+        let s = s
+            .strip_prefix("code(")
+            .and_then(|x| x.strip_suffix(')'))
+            .map(|x| x.to_string())
+            .unwrap_or(s);
+        let s = if s == "javascript" {
+            "js".to_string()
+        } else if s == "typescript" {
+            "ts".to_string()
+        } else if s == "csharp" {
+            "cs".to_string()
+        } else if s == "cpp" {
+            "cpp".to_string()
+        } else if s == "powershell" {
+            "ps1".to_string()
+        } else {
+            s
+        };
         Some(match s.as_str() {
             "json" => FileKind::Json,
             "yaml" | "yml" => FileKind::Yaml,
@@ -111,7 +133,10 @@ impl FileKind {
 }
 
 fn lang_from_name(s: &str) -> Option<Lang> {
-    Lang::all().iter().copied().find(|l| l.name().eq_ignore_ascii_case(s))
+    Lang::all()
+        .iter()
+        .copied()
+        .find(|l| l.name().eq_ignore_ascii_case(s))
 }
 
 pub fn lang_from_ext(ext: &str) -> Option<Lang> {
@@ -157,14 +182,24 @@ pub fn looks_binary(bytes: &[u8]) -> bool {
             return false;
         }
     }
-    let ctrl = sample.iter().filter(|&&b| b < 0x09 || (b > 0x0D && b < 0x20) || b == 0x7F).count();
+    let ctrl = sample
+        .iter()
+        .filter(|&&b| b < 0x09 || (b > 0x0D && b < 0x20) || b == 0x7F)
+        .count();
     ctrl * 100 / sample.len() > 10
 }
 
 pub fn detect(name: &str, bytes: &[u8]) -> FileKind {
     let lower = name.to_ascii_lowercase();
-    let base = lower.rsplit(['/', '\\']).next().unwrap_or(&lower).to_string();
-    let ext = base.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default();
+    let base = lower
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(&lower)
+        .to_string();
+    let ext = base
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_string())
+        .unwrap_or_default();
 
     // Magic bytes first: extension may lie.
     if bytes.starts_with(b"%PDF-") {
@@ -226,7 +261,9 @@ fn sniff_text(bytes: &[u8], default: FileKind) -> FileKind {
     if t.starts_with("<?xml") {
         return FileKind::Xml;
     }
-    if (t.starts_with('{') || t.starts_with('[')) && serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(bytes)).is_ok() {
+    if (t.starts_with('{') || t.starts_with('['))
+        && serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(bytes)).is_ok()
+    {
         return FileKind::Json;
     }
     if crate::analyzers::log::looks_like_log(&head) {
@@ -242,12 +279,27 @@ pub fn decode(bytes: &[u8]) -> (String, &'static str) {
     }
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
         let le = bytes[0] == 0xFF;
-        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| if le { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
-        return (String::from_utf16_lossy(&units), if le { "UTF-16LE" } else { "UTF-16BE" });
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| {
+                if le {
+                    u16::from_le_bytes([c[0], c[1]])
+                } else {
+                    u16::from_be_bytes([c[0], c[1]])
+                }
+            })
+            .collect();
+        return (
+            String::from_utf16_lossy(&units),
+            if le { "UTF-16LE" } else { "UTF-16BE" },
+        );
     }
     match std::str::from_utf8(bytes) {
         Ok(s) => (s.to_string(), "UTF-8"),
-        Err(_) => (bytes.iter().map(|&b| b as char).collect(), "Latin-1 (fallback)"),
+        Err(_) => (
+            bytes.iter().map(|&b| b as char).collect(),
+            "Latin-1 (fallback)",
+        ),
     }
 }
 
@@ -261,9 +313,15 @@ mod tests {
         assert_eq!(detect("fake.txt", b"%PDF-1.7 ..."), FileKind::Pdf);
         assert_eq!(detect("a.bin", &[0, 1, 2, 3, 0, 0]), FileKind::Binary);
         assert_eq!(detect(".env", b"A=1"), FileKind::Env);
-        assert_eq!(detect("noext", b"#!/usr/bin/env python3\nprint(1)"), FileKind::Code(Lang::Python));
+        assert_eq!(
+            detect("noext", b"#!/usr/bin/env python3\nprint(1)"),
+            FileKind::Code(Lang::Python)
+        );
         assert_eq!(detect("data", b"{\"a\": 1}"), FileKind::Json);
-        assert_eq!(detect("evil.png.py", &[0x89, b'P', b'N', b'G', 0, 0, 0]), FileKind::Binary);
+        assert_eq!(
+            detect("evil.png.py", &[0x89, b'P', b'N', b'G', 0, 0, 0]),
+            FileKind::Binary
+        );
     }
     #[test]
     fn decodes_utf16_and_bom() {

@@ -31,7 +31,11 @@ fn wrap(line: &str, width: usize) -> Vec<String> {
     let mut out = vec![];
     let mut start = 0;
     while start < chars.len() {
-        let w = if out.is_empty() { width } else { width - indent - 2 };
+        let w = if out.is_empty() {
+            width
+        } else {
+            width - indent - 2
+        };
         let mut end = (start + w).min(chars.len());
         if end < chars.len() {
             if let Some(sp) = (start + w / 2..end).rev().find(|&i| chars[i] == ' ') {
@@ -39,7 +43,11 @@ fn wrap(line: &str, width: usize) -> Vec<String> {
             }
         }
         let seg: String = chars[start..end].iter().collect();
-        out.push(if out.is_empty() { seg } else { format!("{}  {}", " ".repeat(indent), seg.trim_start()) });
+        out.push(if out.is_empty() {
+            seg
+        } else {
+            format!("{}  {}", " ".repeat(indent), seg.trim_start())
+        });
         start = end;
     }
     out
@@ -54,19 +62,41 @@ pub fn from_text(title: &str, body: &str) -> Vec<u8> {
     for l in body.lines() {
         lines.extend(wrap(l, 96));
     }
-    let pages: Vec<&[String]> = if lines.is_empty() { vec![&[][..]] } else { lines.chunks(PER_PAGE).collect() };
+    let pages: Vec<&[String]> = if lines.is_empty() {
+        vec![&[][..]]
+    } else {
+        lines.chunks(PER_PAGE).collect()
+    };
     let n = pages.len();
     // Object numbering: 1 catalog, 2 pages, 3 font Courier, 4 font Helvetica-Bold, then (page, content) pairs.
     let mut objs: Vec<String> = vec![];
     objs.push("<< /Type /Catalog /Pages 2 0 R >>".into());
     let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", 5 + i * 2)).collect();
-    objs.push(format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), n));
-    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>".into());
-    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".into());
+    objs.push(format!(
+        "<< /Type /Pages /Kids [{}] /Count {} >>",
+        kids.join(" "),
+        n
+    ));
+    objs.push(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>".into(),
+    );
+    objs.push(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"
+            .into(),
+    );
     for (i, page) in pages.iter().enumerate() {
         let mut c = String::new();
-        c.push_str(&format!("BT /F2 10 Tf 40 {} Td ({}) Tj ET\n", H - 30.0, esc(title)));
-        c.push_str(&format!("BT /F2 8 Tf {} 20 Td (Page {} of {}) Tj ET\n", W - 110.0, i + 1, n));
+        c.push_str(&format!(
+            "BT /F2 10 Tf 40 {} Td ({}) Tj ET\n",
+            H - 30.0,
+            esc(title)
+        ));
+        c.push_str(&format!(
+            "BT /F2 8 Tf {} 20 Td (Page {} of {}) Tj ET\n",
+            W - 110.0,
+            i + 1,
+            n
+        ));
         c.push_str(&format!("BT /F1 8.5 Tf {} TL 40 {} Td\n", LINE, H - 55.0));
         for l in page.iter() {
             c.push_str(&format!("({}) Tj T*\n", esc(l)));
@@ -86,7 +116,14 @@ pub fn from_text(title: &str, body: &str) -> Vec<u8> {
     for off in offsets {
         out.extend_from_slice(format!("{:010} 00000 n \n", off).as_bytes());
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", objs.len() + 1, xref).as_bytes());
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n",
+            objs.len() + 1,
+            xref
+        )
+        .as_bytes(),
+    );
     out
 }
 
@@ -97,7 +134,9 @@ mod tests {
     fn wraps_and_escapes() {
         assert_eq!(esc("a(b)\\"), "a\\(b\\)\\\\");
         assert_eq!(esc("سلام"), "????");
-        assert!(wrap(&"x ".repeat(100), 40).iter().all(|l| l.chars().count() <= 42));
+        assert!(wrap(&"x ".repeat(100), 40)
+            .iter()
+            .all(|l| l.chars().count() <= 42));
         let p = from_text("t", &"line\n".repeat(200));
         assert!(String::from_utf8_lossy(&p).contains("/Count 3"));
     }

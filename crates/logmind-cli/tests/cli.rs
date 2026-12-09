@@ -20,7 +20,10 @@ fn version_and_matrix() {
 
 #[test]
 fn analyze_json_report_is_valid_and_has_no_absolute_paths() {
-    let o = bin().args(["analyze", &demo(), "--format", "json"]).output().unwrap();
+    let o = bin()
+        .args(["analyze", &demo(), "--format", "json"])
+        .output()
+        .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let out = String::from_utf8(o.stdout).unwrap();
     let v: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -31,8 +34,21 @@ fn analyze_json_report_is_valid_and_has_no_absolute_paths() {
 
 #[test]
 fn fail_on_threshold_sets_exit_code() {
-    let ok = bin().args(["analyze", &demo(), "--format", "txt", "--fail-on", "critical"]).output().unwrap();
-    let bad = bin().args(["analyze", &demo(), "--format", "txt", "--fail-on", "high"]).output().unwrap();
+    let ok = bin()
+        .args([
+            "analyze",
+            &demo(),
+            "--format",
+            "txt",
+            "--fail-on",
+            "critical",
+        ])
+        .output()
+        .unwrap();
+    let bad = bin()
+        .args(["analyze", &demo(), "--format", "txt", "--fail-on", "high"])
+        .output()
+        .unwrap();
     assert_eq!(ok.status.code(), Some(0));
     assert_ne!(bad.status.code(), Some(0));
 }
@@ -40,7 +56,12 @@ fn fail_on_threshold_sets_exit_code() {
 #[test]
 fn unknown_command_and_missing_path_fail() {
     assert!(!bin().arg("frobnicate").status().unwrap().success());
-    assert!(!bin().args(["analyze", "/definitely/not/here"]).output().unwrap().status.success());
+    assert!(!bin()
+        .args(["analyze", "/definitely/not/here"])
+        .output()
+        .unwrap()
+        .status
+        .success());
 }
 
 #[test]
@@ -48,8 +69,20 @@ fn out_file_is_written_and_pdf_is_valid() {
     let dir = std::env::temp_dir().join(format!("lm-cli-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let out = dir.join("r.pdf");
-    let o = bin().args(["analyze", &demo(), "--format", "pdf", "--out", out.to_str().unwrap()]).output().unwrap();
+    let o = bin()
+        .args([
+            "analyze",
+            &demo(),
+            "--format",
+            "pdf",
+            "--out",
+            out.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let b = std::fs::read(&out).unwrap();
-    assert!(b.starts_with(b"%PDF-") && b.ends_with(b"%%EOF\n") || b.windows(5).any(|w| w == b"%%EOF"));
+    assert!(
+        b.starts_with(b"%PDF-") && b.ends_with(b"%%EOF\n") || b.windows(5).any(|w| w == b"%%EOF")
+    );
 }

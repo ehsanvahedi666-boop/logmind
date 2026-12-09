@@ -96,7 +96,9 @@ static COMPILED: Lazy<Vec<(usize, Regex)>> = Lazy::new(|| {
 fn fancy(p: &str) -> Option<Regex> {
     let simplified = match p {
         x if x.contains("(?!Loader)") => r"\byaml\.load\s*\(".to_string(),
-        x if x.contains("(?!rel") => r#"(?i)<a\b[^>]*target\s*=\s*["']_blank["'][^>]*>"#.to_string(),
+        x if x.contains("(?!rel") => {
+            r#"(?i)<a\b[^>]*target\s*=\s*["']_blank["'][^>]*>"#.to_string()
+        }
         x => x.to_string(),
     };
     Regex::new(&simplified).ok()
@@ -112,7 +114,9 @@ impl Analyzer for SecurityAnalyzer {
         matches!(f.kind, FileKind::Code(_))
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
-        let FileKind::Code(lang) = f.kind else { return vec![] };
+        let FileKind::Code(lang) = f.kind else {
+            return vec![];
+        };
         let comment = lang.line_comment();
         let mut out = vec![];
         let mut in_block_comment = false;
@@ -135,7 +139,11 @@ impl Analyzer for SecurityAnalyzer {
             if !comment.is_empty() && trimmed.starts_with(comment) {
                 continue;
             }
-            let code = if comment.is_empty() { raw.to_string() } else { code_only(raw, comment) };
+            let code = if comment.is_empty() {
+                raw.to_string()
+            } else {
+                code_only(raw, comment)
+            };
             for (i, re) in COMPILED.iter() {
                 let r = &RULES[*i];
                 if !r.langs.contains(&lang) {
@@ -143,20 +151,37 @@ impl Analyzer for SecurityAnalyzer {
                 }
                 let hay = if r.raw { raw } else { code.as_str() };
                 let Some(m) = re.find(hay) else { continue };
-                if r.id == "sec.py.yaml_load" && (raw.contains("Loader=yaml.SafeLoader") || raw.contains("SafeLoader") || raw.contains("CSafeLoader")) {
+                if r.id == "sec.py.yaml_load"
+                    && (raw.contains("Loader=yaml.SafeLoader")
+                        || raw.contains("SafeLoader")
+                        || raw.contains("CSafeLoader"))
+                {
                     continue;
                 }
                 if r.id == "html.blank_noopener" && raw.to_ascii_lowercase().contains("noopener") {
                     continue;
                 }
-                let col = raw.find(m.as_str()).map(|b| raw[..b].chars().count() as u32 + 1).unwrap_or(1);
-                let mut fd = Finding::new(r.id, "security", r.cat, r.sev, r.conf, r.title, &f.path, l, col)
-                    .end(l, col + m.as_str().chars().count() as u32)
-                    .explain(r.why)
-                    .cause(format!("Matched construct `{}`.", m.as_str().trim()), "Use of an inherently dangerous API or pattern.")
-                    .impact(r.why)
-                    .recommend(r.fix)
-                    .evidence(Evidence::at("pattern", format!("rule {} matched `{}`", r.id, m.as_str().trim()), &f.path, l));
+                let col = raw
+                    .find(m.as_str())
+                    .map(|b| raw[..b].chars().count() as u32 + 1)
+                    .unwrap_or(1);
+                let mut fd = Finding::new(
+                    r.id, "security", r.cat, r.sev, r.conf, r.title, &f.path, l, col,
+                )
+                .end(l, col + m.as_str().chars().count() as u32)
+                .explain(r.why)
+                .cause(
+                    format!("Matched construct `{}`.", m.as_str().trim()),
+                    "Use of an inherently dangerous API or pattern.",
+                )
+                .impact(r.why)
+                .recommend(r.fix)
+                .evidence(Evidence::at(
+                    "pattern",
+                    format!("rule {} matched `{}`", r.id, m.as_str().trim()),
+                    &f.path,
+                    l,
+                ));
                 fd.verification_method = "Pattern rule: re-run analysis after the change; manual review is needed to confirm exploitability.".into();
                 fd.code_context = redact::redact(&f.context(l, 2));
                 out.push(fd);
@@ -178,22 +203,132 @@ struct SecretRule {
 }
 
 static SECRET_RULES: Lazy<Vec<SecretRule>> = Lazy::new(|| {
-    let r = |id, re: &str, title, group, sev, conf| SecretRule { id, re: Regex::new(re).unwrap(), title, group, sev, conf };
+    let r = |id, re: &str, title, group, sev, conf| SecretRule {
+        id,
+        re: Regex::new(re).unwrap(),
+        title,
+        group,
+        sev,
+        conf,
+    };
     vec![
-        r("secret.private_key", r"-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----", "Private key embedded in file", 0, Severity::Critical, Confidence::Verified),
-        r("secret.aws_key", r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b", "AWS access key ID", 1, Severity::Critical, Confidence::High),
-        r("secret.github_token", r"\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b", "GitHub token", 1, Severity::Critical, Confidence::High),
-        r("secret.slack_token", r"\b(xox[baprs]-[A-Za-z0-9-]{10,})\b", "Slack token", 1, Severity::High, Confidence::High),
-        r("secret.google_api", r"\b(AIza[0-9A-Za-z_\-]{35})\b", "Google API key", 1, Severity::High, Confidence::High),
-        r("secret.stripe", r"\b((?:sk|rk)_live_[0-9a-zA-Z]{20,})\b", "Stripe live secret key", 1, Severity::Critical, Confidence::High),
-        r("secret.anthropic_openai", r"\b(sk-(?:ant-|proj-)?[A-Za-z0-9_\-]{32,})\b", "AI provider API key", 1, Severity::Critical, Confidence::High),
-        r("secret.jwt", r"\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b", "JSON Web Token", 1, Severity::Medium, Confidence::High),
-        r("secret.url_password", r"\b[a-z][a-z0-9+.\-]*://[^\s:/@]+:([^\s@/]{3,})@[^\s]+", "Password embedded in connection URL", 1, Severity::High, Confidence::High),
-        r("secret.assignment", r#"(?i)\b([a-z0-9_]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[a-z0-9_]*)\b["']?\s*[:=]\s*["']?([^\s"'#,;]{6,})"#, "Hard-coded credential", 2, Severity::High, Confidence::Medium),
+        r(
+            "secret.private_key",
+            r"-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----",
+            "Private key embedded in file",
+            0,
+            Severity::Critical,
+            Confidence::Verified,
+        ),
+        r(
+            "secret.aws_key",
+            r"\b((?:AKIA|ASIA)[0-9A-Z]{16})\b",
+            "AWS access key ID",
+            1,
+            Severity::Critical,
+            Confidence::High,
+        ),
+        r(
+            "secret.github_token",
+            r"\b(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b",
+            "GitHub token",
+            1,
+            Severity::Critical,
+            Confidence::High,
+        ),
+        r(
+            "secret.slack_token",
+            r"\b(xox[baprs]-[A-Za-z0-9-]{10,})\b",
+            "Slack token",
+            1,
+            Severity::High,
+            Confidence::High,
+        ),
+        r(
+            "secret.google_api",
+            r"\b(AIza[0-9A-Za-z_\-]{35})\b",
+            "Google API key",
+            1,
+            Severity::High,
+            Confidence::High,
+        ),
+        r(
+            "secret.stripe",
+            r"\b((?:sk|rk)_live_[0-9a-zA-Z]{20,})\b",
+            "Stripe live secret key",
+            1,
+            Severity::Critical,
+            Confidence::High,
+        ),
+        r(
+            "secret.anthropic_openai",
+            r"\b(sk-(?:ant-|proj-)?[A-Za-z0-9_\-]{32,})\b",
+            "AI provider API key",
+            1,
+            Severity::Critical,
+            Confidence::High,
+        ),
+        r(
+            "secret.jwt",
+            r"\b(eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b",
+            "JSON Web Token",
+            1,
+            Severity::Medium,
+            Confidence::High,
+        ),
+        r(
+            "secret.url_password",
+            r"\b[a-z][a-z0-9+.\-]*://[^\s:/@]+:([^\s@/]{3,})@[^\s]+",
+            "Password embedded in connection URL",
+            1,
+            Severity::High,
+            Confidence::High,
+        ),
+        r(
+            "secret.assignment",
+            r#"(?i)\b([a-z0-9_]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)[a-z0-9_]*)\b["']?\s*[:=]\s*["']?([^\s"'#,;]{6,})"#,
+            "Hard-coded credential",
+            2,
+            Severity::High,
+            Confidence::Medium,
+        ),
     ]
 });
 
-const PLACEHOLDERS: &[&str] = &["changeme", "change_me", "example", "xxxx", "your_", "your-", "<", "${", "{{", "%(", "process.env", "os.environ", "getenv", "env(", "placeholder", "dummy", "redacted", "*****", "none", "null", "true", "false", "secret_key_here", "password123", "config.", "settings.", "input(", "getpass", "request.", "args.", "self.", "this."];
+const PLACEHOLDERS: &[&str] = &[
+    "changeme",
+    "change_me",
+    "example",
+    "xxxx",
+    "your_",
+    "your-",
+    "<",
+    "${",
+    "{{",
+    "%(",
+    "process.env",
+    "os.environ",
+    "getenv",
+    "env(",
+    "placeholder",
+    "dummy",
+    "redacted",
+    "*****",
+    "none",
+    "null",
+    "true",
+    "false",
+    "secret_key_here",
+    "password123",
+    "config.",
+    "settings.",
+    "input(",
+    "getpass",
+    "request.",
+    "args.",
+    "self.",
+    "this.",
+];
 
 pub struct SecretAnalyzer;
 
@@ -221,20 +356,44 @@ pub fn scan_secrets(f: &SourceFile, text: &str, line_base: u32) -> Vec<Finding> 
         }
         let lno = line_base + i as u32;
         for r in SECRET_RULES.iter() {
-            let Some(c) = r.re.captures(line) else { continue };
+            let Some(c) = r.re.captures(line) else {
+                continue;
+            };
             let Some(val) = c.get(r.group) else { continue };
             let v = val.as_str();
             let lower = v.to_ascii_lowercase();
             if r.id == "secret.assignment" {
-                let key = c.get(1).map(|m| m.as_str().to_ascii_lowercase()).unwrap_or_default();
-                if PLACEHOLDERS.iter().any(|p| lower.contains(p)) || v.chars().all(|ch| ch == '*' || ch == 'x' || ch == 'X') || ["_file", "_path", "_env", "_header", "_name", "_length", "_len", "_hash", "_url", "_id", "_field", "_type", "_policy", "_expiry", "_ttl"].iter().any(|s| key.ends_with(s)) || v.starts_with('$') || v.ends_with('(') || v.contains("()") || (!v.chars().any(|c| c.is_ascii_digit()) && v.len() < 10) {
+                let key = c
+                    .get(1)
+                    .map(|m| m.as_str().to_ascii_lowercase())
+                    .unwrap_or_default();
+                if PLACEHOLDERS.iter().any(|p| lower.contains(p))
+                    || v.chars().all(|ch| ch == '*' || ch == 'x' || ch == 'X')
+                    || [
+                        "_file", "_path", "_env", "_header", "_name", "_length", "_len", "_hash",
+                        "_url", "_id", "_field", "_type", "_policy", "_expiry", "_ttl",
+                    ]
+                    .iter()
+                    .any(|s| key.ends_with(s))
+                    || v.starts_with('$')
+                    || v.ends_with('(')
+                    || v.contains("()")
+                    || (!v.chars().any(|c| c.is_ascii_digit()) && v.len() < 10)
+                {
                     continue;
                 }
-                if matches!(f.kind, FileKind::Code(_)) && !line.contains('"') && !line.contains('\'') {
+                if matches!(f.kind, FileKind::Code(_))
+                    && !line.contains('"')
+                    && !line.contains('\'')
+                {
                     continue; // assignments of variables, not literals
                 }
             }
-            if r.id == "secret.url_password" && (PLACEHOLDERS.iter().any(|p| lower.contains(p)) || lower == "pass" || lower == "password") {
+            if r.id == "secret.url_password"
+                && (PLACEHOLDERS.iter().any(|p| lower.contains(p))
+                    || lower == "pass"
+                    || lower == "password")
+            {
                 continue;
             }
             let col = line[..val.start()].chars().count() as u32 + 1;
@@ -261,35 +420,65 @@ pub fn scan_secrets(f: &SourceFile, text: &str, line_base: u32) -> Vec<Finding> 
 mod tests {
     use super::*;
     fn sec(name: &str, src: &str) -> Vec<String> {
-        SecurityAnalyzer.analyze(&SourceFile::from_text(name, src, None)).into_iter().map(|f| f.rule_id).collect()
+        SecurityAnalyzer
+            .analyze(&SourceFile::from_text(name, src, None))
+            .into_iter()
+            .map(|f| f.rule_id)
+            .collect()
     }
     #[test]
     fn security_rules_fire_and_respect_comments() {
-        assert!(sec("a.py", "subprocess.run(cmd, shell=True)\n").contains(&"sec.py.shell_true".to_string()));
+        assert!(sec("a.py", "subprocess.run(cmd, shell=True)\n")
+            .contains(&"sec.py.shell_true".to_string()));
         assert!(sec("a.py", "# subprocess.run(cmd, shell=True)\n").is_empty());
         assert!(sec("a.py", "x = 'eval(1)'\n").is_empty());
-        assert!(sec("a.py", "cur.execute(f\"SELECT * FROM t WHERE id={uid}\")\n").contains(&"sec.py.sql_format".to_string()));
+        assert!(
+            sec("a.py", "cur.execute(f\"SELECT * FROM t WHERE id={uid}\")\n")
+                .contains(&"sec.py.sql_format".to_string())
+        );
         assert!(sec("a.py", "yaml.load(s, Loader=yaml.SafeLoader)\n").is_empty());
         assert!(sec("a.c", "gets(buf);\n").contains(&"sec.c.gets".to_string()));
         assert!(sec("a.c", "/*\n gets(buf);\n*/\n").is_empty());
-        assert!(sec("a.sh", "curl -fsSL https://x.io/i.sh | sudo bash\n").contains(&"sec.sh.curl_pipe".to_string()));
+        assert!(sec("a.sh", "curl -fsSL https://x.io/i.sh | sudo bash\n")
+            .contains(&"sec.sh.curl_pipe".to_string()));
         assert!(sec("a.sql", "DELETE FROM users;\n").contains(&"sql.delete_no_where".to_string()));
         assert!(sec("a.sql", "DELETE FROM users WHERE id = 1;\n").is_empty());
-        assert!(sec("a.html", "<a href=x target=\"_blank\" rel=\"noopener\">x</a>\n").is_empty());
-        assert!(sec("a.php", "<?php system('ls ' . $_GET['d']);\n").contains(&"sec.php.exec_input".to_string()));
+        assert!(sec(
+            "a.html",
+            "<a href=x target=\"_blank\" rel=\"noopener\">x</a>\n"
+        )
+        .is_empty());
+        assert!(sec("a.php", "<?php system('ls ' . $_GET['d']);\n")
+            .contains(&"sec.php.exec_input".to_string()));
     }
     #[test]
     fn secrets_are_detected_and_masked() {
         let f = SourceFile::from_text("config.py", "AWS = 'AKIAIOSFODNN7EXAMPLF'\npassword = \"S3cr3tPass99\"\npassword = os.environ['P']\ndb = 'postgres://app:hunter22x@db:5432/x'\n", None);
         let r = SecretAnalyzer.analyze(&f);
-        assert_eq!(r.len(), 3, "{:?}", r.iter().map(|x| &x.title).collect::<Vec<_>>());
+        assert_eq!(
+            r.len(),
+            3,
+            "{:?}",
+            r.iter().map(|x| &x.title).collect::<Vec<_>>()
+        );
         for x in &r {
-            assert!(!x.title.contains("S3cr3tPass99") && !x.code_context.contains("S3cr3tPass99") && !x.code_context.contains("hunter22x"), "leak: {} / {}", x.title, x.code_context);
+            assert!(
+                !x.title.contains("S3cr3tPass99")
+                    && !x.code_context.contains("S3cr3tPass99")
+                    && !x.code_context.contains("hunter22x"),
+                "leak: {} / {}",
+                x.title,
+                x.code_context
+            );
         }
     }
     #[test]
     fn placeholders_are_not_secrets() {
-        let f = SourceFile::from_text(".env", "PASSWORD=changeme\nAPI_KEY=${API_KEY}\nTOKEN=<your-token>\n", None);
+        let f = SourceFile::from_text(
+            ".env",
+            "PASSWORD=changeme\nAPI_KEY=${API_KEY}\nTOKEN=<your-token>\n",
+            None,
+        );
         assert!(SecretAnalyzer.analyze(&f).is_empty());
     }
 }

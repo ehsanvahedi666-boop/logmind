@@ -13,11 +13,35 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_file_bytes: 64 * 1024 * 1024, max_files: 20_000, max_findings_per_file: 2_000 }
+        Limits {
+            max_file_bytes: 64 * 1024 * 1024,
+            max_files: 20_000,
+            max_findings_per_file: 2_000,
+        }
     }
 }
 
-pub const IGNORED_DIRS: &[&str] = &[".git", ".hg", ".svn", "node_modules", "target", "dist", "build", "__pycache__", ".venv", "venv", ".idea", ".vs", ".vscode", "bin", "obj", ".next", ".cache", ".tox", ".mypy_cache"];
+pub const IGNORED_DIRS: &[&str] = &[
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".idea",
+    ".vs",
+    ".vscode",
+    "bin",
+    "obj",
+    ".next",
+    ".cache",
+    ".tox",
+    ".mypy_cache",
+];
 
 /// A loaded input file.
 #[derive(Debug, Clone)]
@@ -38,7 +62,12 @@ pub struct SourceFile {
 }
 
 impl SourceFile {
-    pub fn from_bytes(path: &str, abs_path: Option<PathBuf>, bytes: Vec<u8>, kind_hint: Option<FileKind>) -> SourceFile {
+    pub fn from_bytes(
+        path: &str,
+        abs_path: Option<PathBuf>,
+        bytes: Vec<u8>,
+        kind_hint: Option<FileKind>,
+    ) -> SourceFile {
         let kind = kind_hint.unwrap_or_else(|| detect::detect(path, &bytes));
         let sha256 = crate::model::sha256_hex(&bytes);
         let bytes_len = bytes.len() as u64;
@@ -51,7 +80,17 @@ impl SourceFile {
             (String::new(), "binary".into(), None)
         };
         let line_starts = line_starts(&text);
-        SourceFile { path: path.to_string(), abs_path, kind, bytes_len, sha256, encoding, text, raw, line_starts }
+        SourceFile {
+            path: path.to_string(),
+            abs_path,
+            kind,
+            bytes_len,
+            sha256,
+            encoding,
+            text,
+            raw,
+            line_starts,
+        }
     }
 
     pub fn from_text(name: &str, text: &str, kind_hint: Option<FileKind>) -> SourceFile {
@@ -73,7 +112,11 @@ impl SourceFile {
             return "";
         }
         let s = self.line_starts[i];
-        let e = self.line_starts.get(i + 1).copied().unwrap_or(self.text.len());
+        let e = self
+            .line_starts
+            .get(i + 1)
+            .copied()
+            .unwrap_or(self.text.len());
         self.text[s..e].trim_end_matches(['\n', '\r'])
     }
 
@@ -85,16 +128,26 @@ impl SourceFile {
             Err(i) => i.saturating_sub(1),
         };
         let start = self.line_starts.get(i).copied().unwrap_or(0);
-        let col = self.text.get(start..byte).map(|s| s.chars().count()).unwrap_or(byte - start);
+        let col = self
+            .text
+            .get(start..byte)
+            .map(|s| s.chars().count())
+            .unwrap_or(byte - start);
         (i as u32 + 1, col as u32 + 1)
     }
 
     /// (1-based line, 1-based character column) → byte offset.
     pub fn offset(&self, line: u32, col: u32) -> usize {
         let i = (line.max(1) - 1) as usize;
-        let Some(&start) = self.line_starts.get(i) else { return self.text.len() };
+        let Some(&start) = self.line_starts.get(i) else {
+            return self.text.len();
+        };
         let line_text = self.line(line);
-        let col_bytes: usize = line_text.chars().take((col.max(1) - 1) as usize).map(|c| c.len_utf8()).sum();
+        let col_bytes: usize = line_text
+            .chars()
+            .take((col.max(1) - 1) as usize)
+            .map(|c| c.len_utf8())
+            .sum();
         start + col_bytes
     }
 
@@ -102,7 +155,11 @@ impl SourceFile {
     pub fn line_range(&self, line: u32) -> (usize, usize) {
         let i = (line.max(1) - 1) as usize;
         let s = self.line_starts.get(i).copied().unwrap_or(self.text.len());
-        let e = self.line_starts.get(i + 1).copied().unwrap_or(self.text.len());
+        let e = self
+            .line_starts
+            .get(i + 1)
+            .copied()
+            .unwrap_or(self.text.len());
         (s, e)
     }
 
@@ -119,7 +176,12 @@ impl SourceFile {
             if self.line(l).chars().count() > 300 {
                 t.push('…');
             }
-            out.push_str(&format!("{}{:>5} | {}\n", if l == line { ">" } else { " " }, l, t));
+            out.push_str(&format!(
+                "{}{:>5} | {}\n",
+                if l == line { ">" } else { " " },
+                l,
+                t
+            ));
         }
         out
     }
@@ -168,7 +230,8 @@ pub fn collect(paths: &[String], limits: &Limits) -> Result<Collected> {
         let abs = match pb.canonicalize() {
             Ok(a) => a,
             Err(_) => {
-                out.notices.push(format!("Not found or not accessible: {}", file_name(&pb)));
+                out.notices
+                    .push(format!("Not found or not accessible: {}", file_name(&pb)));
                 continue;
             }
         };
@@ -180,7 +243,10 @@ pub fn collect(paths: &[String], limits: &Limits) -> Result<Collected> {
             push_file(&mut out, file_name(&abs), abs.clone(), meta.len(), limits);
         }
         if out.files.len() >= limits.max_files {
-            out.notices.push(format!("File limit reached ({}); remaining files were not imported.", limits.max_files));
+            out.notices.push(format!(
+                "File limit reached ({}); remaining files were not imported.",
+                limits.max_files
+            ));
             break;
         }
     }
@@ -192,7 +258,12 @@ pub fn collect(paths: &[String], limits: &Limits) -> Result<Collected> {
 
 fn push_file(out: &mut Collected, display: String, abs: PathBuf, size: u64, limits: &Limits) {
     if size > limits.max_file_bytes {
-        out.notices.push(format!("Skipped {} ({} MiB exceeds the {} MiB limit)", display, size / 1_048_576, limits.max_file_bytes / 1_048_576));
+        out.notices.push(format!(
+            "Skipped {} ({} MiB exceeds the {} MiB limit)",
+            display,
+            size / 1_048_576,
+            limits.max_file_bytes / 1_048_576
+        ));
         return;
     }
     out.files.push(InputRef { display, abs, size });
@@ -200,13 +271,17 @@ fn push_file(out: &mut Collected, display: String, abs: PathBuf, size: u64, limi
 
 fn walk_dir(root: &Path, limits: &Limits, out: &mut Collected) {
     let root_name = file_name(root);
-    let walker = walkdir::WalkDir::new(root).follow_links(false).max_depth(32).into_iter().filter_entry(|e| {
-        if e.depth() == 0 {
-            return true;
-        }
-        let n = e.file_name().to_string_lossy();
-        !(e.file_type().is_dir() && IGNORED_DIRS.contains(&n.as_ref()))
-    });
+    let walker = walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .max_depth(32)
+        .into_iter()
+        .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            let n = e.file_name().to_string_lossy();
+            !(e.file_type().is_dir() && IGNORED_DIRS.contains(&n.as_ref()))
+        });
     for entry in walker.flatten() {
         if out.files.len() >= limits.max_files {
             return;
@@ -222,12 +297,19 @@ fn walk_dir(root: &Path, limits: &Limits, out: &mut Collected) {
 }
 
 pub fn file_name(p: &Path) -> String {
-    p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string_lossy().into_owned())
+    p.file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| p.to_string_lossy().into_owned())
 }
 
 pub fn load(r: &InputRef) -> Result<SourceFile> {
     let bytes = std::fs::read(&r.abs)?;
-    Ok(SourceFile::from_bytes(&r.display, Some(r.abs.clone()), bytes, None))
+    Ok(SourceFile::from_bytes(
+        &r.display,
+        Some(r.abs.clone()),
+        bytes,
+        None,
+    ))
 }
 
 #[cfg(test)]
@@ -257,7 +339,10 @@ mod tests {
         std::fs::write(d.path().join("node_modules/x/a.js"), "x").unwrap();
         std::fs::write(d.path().join("main.py"), "print(1)").unwrap();
         std::fs::write(d.path().join("big.log"), vec![b'a'; 2048]).unwrap();
-        let limits = Limits { max_file_bytes: 1024, ..Default::default() };
+        let limits = Limits {
+            max_file_bytes: 1024,
+            ..Default::default()
+        };
         let c = collect(&[d.path().to_string_lossy().into()], &limits).unwrap();
         assert_eq!(c.files.len(), 1);
         assert!(c.files[0].display.ends_with("/main.py"));
@@ -276,7 +361,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         std::fs::write(outside.path().join("secret.txt"), "s").unwrap();
-        std::os::unix::fs::symlink(outside.path().join("secret.txt"), d.path().join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.txt"), d.path().join("link.txt"))
+            .unwrap();
         let c = collect(&[d.path().to_string_lossy().into()], &Limits::default()).unwrap();
         assert!(c.files.is_empty());
     }

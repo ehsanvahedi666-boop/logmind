@@ -34,41 +34,81 @@ pub struct Engine {
 }
 
 pub fn default_threads() -> usize {
-    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2);
     cores.saturating_sub(1).clamp(1, 3)
 }
 
 impl Engine {
     pub fn new(threads: usize) -> Engine {
-        Engine { analyzers: analyzers::registry(), limits: Limits::default(), pool: rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).thread_name(|i| format!("lm-analyze-{}", i)).build().expect("thread pool") }
+        Engine {
+            analyzers: analyzers::registry(),
+            limits: Limits::default(),
+            pool: rayon::ThreadPoolBuilder::new()
+                .num_threads(threads.max(1))
+                .thread_name(|i| format!("lm-analyze-{}", i))
+                .build()
+                .expect("thread pool"),
+        }
     }
 
-    pub fn analyze_paths(&self, paths: &[String], progress: &Progress) -> anyhow::Result<(AnalysisResult, Vec<SourceFile>)> {
+    pub fn analyze_paths(
+        &self,
+        paths: &[String],
+        progress: &Progress,
+    ) -> anyhow::Result<(AnalysisResult, Vec<SourceFile>)> {
         let start = std::time::Instant::now();
         progress.set_stage("collecting");
         let collected = input::collect(paths, &self.limits)?;
         if collected.files.is_empty() && collected.roots.is_empty() {
-            anyhow::bail!("{}", if collected.notices.is_empty() { "no files to analyze".to_string() } else { collected.notices.join("; ") });
+            anyhow::bail!(
+                "{}",
+                if collected.notices.is_empty() {
+                    "no files to analyze".to_string()
+                } else {
+                    collected.notices.join("; ")
+                }
+            );
         }
-        progress.total.store(collected.files.len(), Ordering::Relaxed);
+        progress
+            .total
+            .store(collected.files.len(), Ordering::Relaxed);
         progress.set_stage("analyzing");
-        let files: Vec<SourceFile> = collected.files.iter().filter_map(|r| input::load(r).ok()).collect();
+        let files: Vec<SourceFile> = collected
+            .files
+            .iter()
+            .filter_map(|r| input::load(r).ok())
+            .collect();
         let title = match (collected.roots.first(), files.len()) {
             (Some(r), _) => input::file_name(r),
             (None, 1) => files[0].path.clone(),
             (None, n) => format!("{} files", n),
         };
         let mut res = self.run(files.clone(), title, progress)?;
-        res.roots = collected.roots.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        res.roots = collected
+            .roots
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
         res.notices.extend(collected.notices);
         res.duration_ms = start.elapsed().as_millis() as u64;
         Ok((res, files))
     }
 
-    pub fn analyze_text(&self, name: &str, text: &str, kind: Option<FileKind>, progress: &Progress) -> anyhow::Result<(AnalysisResult, Vec<SourceFile>)> {
+    pub fn analyze_text(
+        &self,
+        name: &str,
+        text: &str,
+        kind: Option<FileKind>,
+        progress: &Progress,
+    ) -> anyhow::Result<(AnalysisResult, Vec<SourceFile>)> {
         let start = std::time::Instant::now();
         if text.len() as u64 > self.limits.max_file_bytes {
-            anyhow::bail!("pasted text exceeds the {} MiB limit", self.limits.max_file_bytes / 1_048_576);
+            anyhow::bail!(
+                "pasted text exceeds the {} MiB limit",
+                self.limits.max_file_bytes / 1_048_576
+            );
         }
         let name = sanitize_name(name);
         let f = SourceFile::from_text(&name, text, kind);
@@ -81,11 +121,19 @@ impl Engine {
     /// Analyze already-loaded files (used by verification on patched content too).
     pub fn analyze_files(&self, files: &[SourceFile]) -> Vec<Finding> {
         let p = Progress::default();
-        self.run(files.to_vec(), String::new(), &p).map(|r| r.findings).unwrap_or_default()
+        self.run(files.to_vec(), String::new(), &p)
+            .map(|r| r.findings)
+            .unwrap_or_default()
     }
 
-    fn run(&self, files: Vec<SourceFile>, title: String, progress: &Progress) -> anyhow::Result<AnalysisResult> {
-        let results: Arc<Mutex<Vec<(usize, Vec<Finding>, FileInfo)>>> = Arc::new(Mutex::new(vec![]));
+    fn run(
+        &self,
+        files: Vec<SourceFile>,
+        title: String,
+        progress: &Progress,
+    ) -> anyhow::Result<AnalysisResult> {
+        let results: Arc<Mutex<Vec<(usize, Vec<Finding>, FileInfo)>>> =
+            Arc::new(Mutex::new(vec![]));
         let max = self.limits.max_findings_per_file;
         self.pool.install(|| {
             use rayon::prelude::*;
@@ -131,9 +179,25 @@ impl Engine {
         if progress.cancelled() {
             anyhow::bail!("analysis cancelled");
         }
-        let mut results = Arc::try_unwrap(results).map_err(|_| anyhow::anyhow!("internal"))?.into_inner().unwrap();
+        let mut results = Arc::try_unwrap(results)
+            .map_err(|_| anyhow::anyhow!("internal"))?
+            .into_inner()
+            .unwrap();
         results.sort_by_key(|r| r.0);
-        let mut res = AnalysisResult { model_version: MODEL_VERSION, engine_version: crate::ENGINE_VERSION.into(), id: new_id(), title, created_at: now_unix(), duration_ms: 0, roots: vec![], files: vec![], findings: vec![], chains: vec![], summary: Summary::default(), notices: vec![] };
+        let mut res = AnalysisResult {
+            model_version: MODEL_VERSION,
+            engine_version: crate::ENGINE_VERSION.into(),
+            id: new_id(),
+            title,
+            created_at: now_unix(),
+            duration_ms: 0,
+            roots: vec![],
+            files: vec![],
+            findings: vec![],
+            chains: vec![],
+            summary: Summary::default(),
+            notices: vec![],
+        };
         for (_, f, info) in results {
             res.findings.extend(f);
             res.files.push(info);
@@ -145,7 +209,12 @@ impl Engine {
         res.findings.retain(|f| seen.insert(f.id.clone()));
         progress.set_stage("root-cause");
         crate::rca::investigate(&mut res);
-        res.findings.sort_by(|a, b| b.severity.cmp(&a.severity).then(a.file.cmp(&b.file)).then(a.line.cmp(&b.line)));
+        res.findings.sort_by(|a, b| {
+            b.severity
+                .cmp(&a.severity)
+                .then(a.file.cmp(&b.file))
+                .then(a.line.cmp(&b.line))
+        });
         res.recompute_summary();
         progress.set_stage("done");
         Ok(res)
@@ -160,9 +229,17 @@ pub fn new_id() -> String {
 
 /// Pasted-text names are display-only; strip path separators and control characters.
 pub fn sanitize_name(name: &str) -> String {
-    let s: String = name.chars().filter(|c| !c.is_control() && *c != '/' && *c != '\\' && *c != ':').take(120).collect();
+    let s: String = name
+        .chars()
+        .filter(|c| !c.is_control() && *c != '/' && *c != '\\' && *c != ':')
+        .take(120)
+        .collect();
     let s = s.trim().trim_start_matches('.').to_string();
-    if s.is_empty() { "pasted.txt".into() } else { s }
+    if s.is_empty() {
+        "pasted.txt".into()
+    } else {
+        s
+    }
 }
 
 #[cfg(test)]

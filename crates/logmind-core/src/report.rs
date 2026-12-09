@@ -15,21 +15,36 @@ pub struct ReportOptions {
 
 impl Default for ReportOptions {
     fn default() -> Self {
-        ReportOptions { include_code_context: true, include_info: true, min_severity: None }
+        ReportOptions {
+            include_code_context: true,
+            include_info: true,
+            min_severity: None,
+        }
     }
 }
 
 /// A sanitised copy safe to export.
 pub fn sanitize(r: &AnalysisResult, o: &ReportOptions) -> AnalysisResult {
     let mut c = r.clone();
-    c.roots = c.roots.iter().map(|p| crate::input::file_name(std::path::Path::new(p))).collect();
+    c.roots = c
+        .roots
+        .iter()
+        .map(|p| crate::input::file_name(std::path::Path::new(p)))
+        .collect();
     for f in c.files.iter_mut() {
         f.abs_path = None;
     }
-    c.findings.retain(|f| (o.include_info || f.severity > Severity::Info) && o.min_severity.map(|m| f.severity >= m).unwrap_or(true));
+    c.findings.retain(|f| {
+        (o.include_info || f.severity > Severity::Info)
+            && o.min_severity.map(|m| f.severity >= m).unwrap_or(true)
+    });
     for f in c.findings.iter_mut() {
         f.title = redact(&f.title);
-        f.code_context = if o.include_code_context { redact(&f.code_context) } else { String::new() };
+        f.code_context = if o.include_code_context {
+            redact(&f.code_context)
+        } else {
+            String::new()
+        };
         for e in f.evidence.iter_mut() {
             e.text = redact(&e.text);
         }
@@ -44,7 +59,11 @@ pub fn sanitize(r: &AnalysisResult, o: &ReportOptions) -> AnalysisResult {
 }
 
 pub fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 fn date(ts: i64) -> String {
@@ -60,7 +79,14 @@ fn date(ts: i64) -> String {
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("{:04}-{:02}-{:02} {:02}:{:02} UTC", if m <= 2 { y + 1 } else { y }, m, d, secs / 3600, secs % 3600 / 60)
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02} UTC",
+        if m <= 2 { y + 1 } else { y },
+        m,
+        d,
+        secs / 3600,
+        secs % 3600 / 60
+    )
 }
 
 fn conf(c: Confidence) -> &'static str {
@@ -103,12 +129,26 @@ pub fn text(r: &AnalysisResult, o: &ReportOptions) -> String {
     s.push_str(&format!("SUMMARY\n  Critical {}  High {}  Medium {}  Low {}  Info {}\n  Root causes identified: {}   Fixable automatically: {}\n\n", r.summary.critical, r.summary.high, r.summary.medium, r.summary.low, r.summary.info, r.summary.root_causes, r.summary.fixable));
     s.push_str("FILES\n");
     for f in &r.files {
-        s.push_str(&format!("  {}  [{}]  {} bytes, {} lines, {}  sha256:{}\n", f.path, f.kind, f.size, f.lines, f.support_level, &f.sha256[..16.min(f.sha256.len())]));
+        s.push_str(&format!(
+            "  {}  [{}]  {} bytes, {} lines, {}  sha256:{}\n",
+            f.path,
+            f.kind,
+            f.size,
+            f.lines,
+            f.support_level,
+            &f.sha256[..16.min(f.sha256.len())]
+        ));
     }
     if !r.chains.is_empty() {
         s.push_str("\nROOT CAUSE CHAINS\n");
         for c in &r.chains {
-            s.push_str(&format!("  [{}] {} (confidence {}, {} related)\n", c.id, c.title, conf(c.confidence), c.members.len()));
+            s.push_str(&format!(
+                "  [{}] {} (confidence {}, {} related)\n",
+                c.id,
+                c.title,
+                conf(c.confidence),
+                c.members.len()
+            ));
             for x in &c.reasoning {
                 s.push_str(&format!("      - {}\n", x));
             }
@@ -117,7 +157,13 @@ pub fn text(r: &AnalysisResult, o: &ReportOptions) -> String {
     s.push_str("\nFINDINGS\n");
     for f in &r.findings {
         s.push_str(&format!("\n[{}] {} — {}\n  Location:   {}:{}:{}\n  Rule:       {} ({})\n  Confidence: {}   Role: {}   Verification: {}\n", f.id, f.severity.as_str().to_uppercase(), f.title, f.file, f.line, f.column, f.rule_id, f.analyzer, conf(f.confidence), role(f.role), vstatus(f.verification_status)));
-        for (k, v) in [("Explanation", &f.explanation), ("Cause", &f.direct_cause), ("Root cause", &f.root_cause), ("Impact", &f.impact), ("Fix", &f.recommended_fix)] {
+        for (k, v) in [
+            ("Explanation", &f.explanation),
+            ("Cause", &f.direct_cause),
+            ("Root cause", &f.root_cause),
+            ("Impact", &f.impact),
+            ("Fix", &f.recommended_fix),
+        ] {
             if !v.is_empty() {
                 s.push_str(&format!("  {:<11} {}\n", format!("{}:", k), v));
             }
@@ -154,10 +200,26 @@ h1{font-size:24px;margin:0 0 4px}h2{font-size:16px;margin:32px 0 8px;border-bott
 pre{background:#11151a;color:#e8ecf1;padding:10px;border-radius:6px;overflow:auto;font:12px/1.45 ui-monospace,Consolas,monospace}dl{display:grid;grid-template-columns:120px 1fr;gap:2px 12px;margin:6px 0}dt{color:#6b7685}dd{margin:0}
 table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid #dde2e9;padding:4px 8px;text-align:left;font-size:12px}code{font:12px ui-monospace,Consolas,monospace}
 .chain{background:#fff;border:1px solid #dde2e9;border-radius:8px;padding:10px 16px;margin:8px 0}footer{color:#6b7685;font-size:12px;margin-top:40px}</style></head><body><main>"#);
-    h.push_str(&format!("<h1>LogMind diagnostic report</h1><div class=meta>{} · {} · engine {} · {} ms</div>", esc(&r.title), date(r.created_at), esc(&r.engine_version), r.duration_ms));
+    h.push_str(&format!(
+        "<h1>LogMind diagnostic report</h1><div class=meta>{} · {} · engine {} · {} ms</div>",
+        esc(&r.title),
+        date(r.created_at),
+        esc(&r.engine_version),
+        r.duration_ms
+    ));
     h.push_str("<div class=tiles>");
-    for (n, v, c) in [("Critical", r.summary.critical, "critical"), ("High", r.summary.high, "high"), ("Medium", r.summary.medium, "medium"), ("Low", r.summary.low, "low"), ("Info", r.summary.info, "info"), ("Root causes", r.summary.root_causes, "info")] {
-        h.push_str(&format!("<div class=\"tile {}\"><b style=\"color:var(--c)\">{}</b>{}</div>", c, v, n));
+    for (n, v, c) in [
+        ("Critical", r.summary.critical, "critical"),
+        ("High", r.summary.high, "high"),
+        ("Medium", r.summary.medium, "medium"),
+        ("Low", r.summary.low, "low"),
+        ("Info", r.summary.info, "info"),
+        ("Root causes", r.summary.root_causes, "info"),
+    ] {
+        h.push_str(&format!(
+            "<div class=\"tile {}\"><b style=\"color:var(--c)\">{}</b>{}</div>",
+            c, v, n
+        ));
     }
     h.push_str("</div><h2>Files</h2><table><tr><th>File</th><th>Type</th><th>Size</th><th>Lines</th><th>Support</th><th>SHA-256</th></tr>");
     for f in &r.files {
@@ -181,14 +243,28 @@ table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid
     for f in &r.findings {
         h.push_str(&format!("<div class=\"f {}\"><h3><span class=sev>{}</span>{}<span class=tag>{}</span><span class=tag>confidence {}</span></h3>", f.severity.as_str(), f.severity.as_str(), esc(&f.title), role(f.role), conf(f.confidence)));
         h.push_str(&format!("<dl><dt>Location</dt><dd><code>{}:{}:{}</code></dd><dt>Finding ID</dt><dd><code>{}</code> · rule <code>{}</code></dd>", esc(&f.file), f.line, f.column, esc(&f.id), esc(&f.rule_id)));
-        for (k, v) in [("Explanation", &f.explanation), ("Direct cause", &f.direct_cause), ("Root cause", &f.root_cause), ("Impact", &f.impact), ("Recommended fix", &f.recommended_fix), ("Verification", &f.verification_method)] {
+        for (k, v) in [
+            ("Explanation", &f.explanation),
+            ("Direct cause", &f.direct_cause),
+            ("Root cause", &f.root_cause),
+            ("Impact", &f.impact),
+            ("Recommended fix", &f.recommended_fix),
+            ("Verification", &f.verification_method),
+        ] {
             if !v.is_empty() {
                 h.push_str(&format!("<dt>{}</dt><dd>{}</dd>", k, esc(v)));
             }
         }
-        h.push_str(&format!("<dt>Status</dt><dd>{}</dd>", vstatus(f.verification_status)));
+        h.push_str(&format!(
+            "<dt>Status</dt><dd>{}</dd>",
+            vstatus(f.verification_status)
+        ));
         for e in f.evidence.iter().take(10) {
-            h.push_str(&format!("<dt>Evidence</dt><dd><span class=tag>{}</span> {}</dd>", esc(&e.kind), esc(&e.text)));
+            h.push_str(&format!(
+                "<dt>Evidence</dt><dd><span class=tag>{}</span> {}</dd>",
+                esc(&e.kind),
+                esc(&e.text)
+            ));
         }
         h.push_str("</dl>");
         if !f.code_context.is_empty() {
@@ -218,10 +294,46 @@ pub fn render(r: &AnalysisResult, format: &str, o: &ReportOptions) -> anyhow::Re
 mod tests {
     use super::*;
     fn sample() -> AnalysisResult {
-        let mut f = Finding::new("x", "y", Category::Secret, Severity::High, Confidence::High, "<script>alert(1)</script>", "a.py", 3, 1);
+        let mut f = Finding::new(
+            "x",
+            "y",
+            Category::Secret,
+            Severity::High,
+            Confidence::High,
+            "<script>alert(1)</script>",
+            "a.py",
+            3,
+            1,
+        );
         f.code_context = "token = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789AB'".into();
-        let fi = FileInfo { path: "proj/a.py".into(), abs_path: Some("/home/me/proj/a.py".into()), display_name: "a.py".into(), kind: "code".into(), language: None, size: 1, sha256: "ab".repeat(32), lines: 1, encoding: "UTF-8".into(), analyzed: true, support_level: "x".into(), notes: vec![] };
-        let mut r = AnalysisResult { model_version: 1, engine_version: "0".into(), id: "a".into(), title: "t".into(), created_at: 1_700_000_000, duration_ms: 1, roots: vec!["/home/me/proj".into()], files: vec![fi], findings: vec![f], chains: vec![], summary: Default::default(), notices: vec![] };
+        let fi = FileInfo {
+            path: "proj/a.py".into(),
+            abs_path: Some("/home/me/proj/a.py".into()),
+            display_name: "a.py".into(),
+            kind: "code".into(),
+            language: None,
+            size: 1,
+            sha256: "ab".repeat(32),
+            lines: 1,
+            encoding: "UTF-8".into(),
+            analyzed: true,
+            support_level: "x".into(),
+            notes: vec![],
+        };
+        let mut r = AnalysisResult {
+            model_version: 1,
+            engine_version: "0".into(),
+            id: "a".into(),
+            title: "t".into(),
+            created_at: 1_700_000_000,
+            duration_ms: 1,
+            roots: vec!["/home/me/proj".into()],
+            files: vec![fi],
+            findings: vec![f],
+            chains: vec![],
+            summary: Default::default(),
+            notices: vec![],
+        };
         r.recompute_summary();
         r
     }
@@ -229,13 +341,24 @@ mod tests {
     fn reports_escape_redact_and_hide_paths() {
         let r = sample();
         for fmt in ["html", "json", "txt"] {
-            let out = String::from_utf8(render(&r, fmt, &ReportOptions::default()).unwrap()).unwrap();
+            let out =
+                String::from_utf8(render(&r, fmt, &ReportOptions::default()).unwrap()).unwrap();
             assert!(!out.contains("/home/me"), "{} leaks abs path", fmt);
-            assert!(!out.contains("ghp_abcdefghijklmnopqrstuvwxyz0123456789AB"), "{} leaks secret", fmt);
+            assert!(
+                !out.contains("ghp_abcdefghijklmnopqrstuvwxyz0123456789AB"),
+                "{} leaks secret",
+                fmt
+            );
         }
         let h = html(&r, &ReportOptions::default());
         assert!(!h.contains("<script>alert"));
-        let no_ctx = text(&r, &ReportOptions { include_code_context: false, ..Default::default() });
+        let no_ctx = text(
+            &r,
+            &ReportOptions {
+                include_code_context: false,
+                ..Default::default()
+            },
+        );
         assert!(!no_ctx.contains("token ="));
         assert_eq!(date(1_700_000_000), "2023-11-14 22:13 UTC");
     }

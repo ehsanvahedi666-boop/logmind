@@ -10,7 +10,172 @@ use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
 pub const BUILTINS: &[&str] = &[
-    "abs", "aiter", "all", "anext", "any", "ascii", "bin", "bool", "breakpoint", "bytearray", "bytes", "callable", "chr", "classmethod", "compile", "complex", "copyright", "credits", "delattr", "dict", "dir", "divmod", "enumerate", "eval", "exec", "exit", "filter", "float", "format", "frozenset", "getattr", "globals", "hasattr", "hash", "help", "hex", "id", "input", "int", "isinstance", "issubclass", "iter", "len", "license", "list", "locals", "map", "max", "memoryview", "min", "next", "object", "oct", "open", "ord", "pow", "print", "property", "quit", "range", "repr", "reversed", "round", "set", "setattr", "slice", "sorted", "staticmethod", "str", "sum", "super", "tuple", "type", "vars", "zip", "__import__", "__name__", "__file__", "__doc__", "__spec__", "__loader__", "__package__", "__builtins__", "__debug__", "__annotations__", "__dict__", "__class__", "__path__", "__all__", "__version__", "self", "cls", "NotImplemented", "Ellipsis", "ArithmeticError", "AssertionError", "AttributeError", "BaseException", "BaseExceptionGroup", "BlockingIOError", "BrokenPipeError", "BufferError", "BytesWarning", "ChildProcessError", "ConnectionAbortedError", "ConnectionError", "ConnectionRefusedError", "ConnectionResetError", "DeprecationWarning", "EOFError", "EncodingWarning", "EnvironmentError", "Exception", "ExceptionGroup", "FileExistsError", "FileNotFoundError", "FloatingPointError", "FutureWarning", "GeneratorExit", "IOError", "ImportError", "ImportWarning", "IndentationError", "IndexError", "InterruptedError", "IsADirectoryError", "KeyError", "KeyboardInterrupt", "LookupError", "MemoryError", "ModuleNotFoundError", "NameError", "NotADirectoryError", "NotImplementedError", "OSError", "OverflowError", "PendingDeprecationWarning", "PermissionError", "ProcessLookupError", "RecursionError", "ReferenceError", "ResourceWarning", "RuntimeError", "RuntimeWarning", "StopAsyncIteration", "StopIteration", "SyntaxError", "SyntaxWarning", "SystemError", "SystemExit", "TabError", "TimeoutError", "TypeError", "UnboundLocalError", "UnicodeDecodeError", "UnicodeEncodeError", "UnicodeError", "UnicodeTranslateError", "UnicodeWarning", "UserWarning", "ValueError", "Warning", "ZeroDivisionError", "WindowsError", "reveal_type", "__builtins__",
+    "abs",
+    "aiter",
+    "all",
+    "anext",
+    "any",
+    "ascii",
+    "bin",
+    "bool",
+    "breakpoint",
+    "bytearray",
+    "bytes",
+    "callable",
+    "chr",
+    "classmethod",
+    "compile",
+    "complex",
+    "copyright",
+    "credits",
+    "delattr",
+    "dict",
+    "dir",
+    "divmod",
+    "enumerate",
+    "eval",
+    "exec",
+    "exit",
+    "filter",
+    "float",
+    "format",
+    "frozenset",
+    "getattr",
+    "globals",
+    "hasattr",
+    "hash",
+    "help",
+    "hex",
+    "id",
+    "input",
+    "int",
+    "isinstance",
+    "issubclass",
+    "iter",
+    "len",
+    "license",
+    "list",
+    "locals",
+    "map",
+    "max",
+    "memoryview",
+    "min",
+    "next",
+    "object",
+    "oct",
+    "open",
+    "ord",
+    "pow",
+    "print",
+    "property",
+    "quit",
+    "range",
+    "repr",
+    "reversed",
+    "round",
+    "set",
+    "setattr",
+    "slice",
+    "sorted",
+    "staticmethod",
+    "str",
+    "sum",
+    "super",
+    "tuple",
+    "type",
+    "vars",
+    "zip",
+    "__import__",
+    "__name__",
+    "__file__",
+    "__doc__",
+    "__spec__",
+    "__loader__",
+    "__package__",
+    "__builtins__",
+    "__debug__",
+    "__annotations__",
+    "__dict__",
+    "__class__",
+    "__path__",
+    "__all__",
+    "__version__",
+    "self",
+    "cls",
+    "NotImplemented",
+    "Ellipsis",
+    "ArithmeticError",
+    "AssertionError",
+    "AttributeError",
+    "BaseException",
+    "BaseExceptionGroup",
+    "BlockingIOError",
+    "BrokenPipeError",
+    "BufferError",
+    "BytesWarning",
+    "ChildProcessError",
+    "ConnectionAbortedError",
+    "ConnectionError",
+    "ConnectionRefusedError",
+    "ConnectionResetError",
+    "DeprecationWarning",
+    "EOFError",
+    "EncodingWarning",
+    "EnvironmentError",
+    "Exception",
+    "ExceptionGroup",
+    "FileExistsError",
+    "FileNotFoundError",
+    "FloatingPointError",
+    "FutureWarning",
+    "GeneratorExit",
+    "IOError",
+    "ImportError",
+    "ImportWarning",
+    "IndentationError",
+    "IndexError",
+    "InterruptedError",
+    "IsADirectoryError",
+    "KeyError",
+    "KeyboardInterrupt",
+    "LookupError",
+    "MemoryError",
+    "ModuleNotFoundError",
+    "NameError",
+    "NotADirectoryError",
+    "NotImplementedError",
+    "OSError",
+    "OverflowError",
+    "PendingDeprecationWarning",
+    "PermissionError",
+    "ProcessLookupError",
+    "RecursionError",
+    "ReferenceError",
+    "ResourceWarning",
+    "RuntimeError",
+    "RuntimeWarning",
+    "StopAsyncIteration",
+    "StopIteration",
+    "SyntaxError",
+    "SyntaxWarning",
+    "SystemError",
+    "SystemExit",
+    "TabError",
+    "TimeoutError",
+    "TypeError",
+    "UnboundLocalError",
+    "UnicodeDecodeError",
+    "UnicodeEncodeError",
+    "UnicodeError",
+    "UnicodeTranslateError",
+    "UnicodeWarning",
+    "UserWarning",
+    "ValueError",
+    "Warning",
+    "ZeroDivisionError",
+    "WindowsError",
+    "reveal_type",
+    "__builtins__",
 ];
 
 pub struct PythonAnalyzer;
@@ -23,7 +188,9 @@ impl Analyzer for PythonAnalyzer {
         f.kind == FileKind::Code(Lang::Python)
     }
     fn analyze(&self, f: &SourceFile) -> Vec<Finding> {
-        let Some(tree) = parse_file(Lang::Python, f) else { return vec![] };
+        let Some(tree) = parse_file(Lang::Python, f) else {
+            return vec![];
+        };
         let root = tree.root_node();
         let src = f.text.as_str();
         let mut out = vec![];
@@ -33,77 +200,89 @@ impl Analyzer for PythonAnalyzer {
         let mut idents: Vec<Node> = vec![];
         let mut string_text = String::new();
 
-        walk_named(root, |n| {
-            match n.kind() {
-                "identifier" => idents.push(n),
-                "string" => {
-                    string_text.push_str(node_text(n, src));
-                    string_text.push('\n');
-                }
-                "wildcard_import" => star_import = true,
-                "import_statement" | "import_from_statement" => {
-                    let mut c = n.walk();
-                    for ch in n.children_by_field_name("name", &mut c) {
-                        let (bound, node) = match ch.kind() {
-                            "aliased_import" => match ch.child_by_field_name("alias") {
-                                Some(a) => (node_text(a, src).to_string(), a),
-                                None => continue,
-                            },
-                            "dotted_name" => {
-                                let first = ch.named_child(0).unwrap_or(ch);
-                                let name = if n.kind() == "import_statement" { node_text(first, src) } else { node_text(ch, src) };
-                                (name.to_string(), first)
-                            }
-                            _ => continue,
-                        };
-                        defined.insert(bound.clone());
-                        imports.push((bound, node, n));
-                    }
-                }
-                "function_definition" | "class_definition" => {
-                    if let Some(nm) = n.child_by_field_name("name") {
-                        defined.insert(node_text(nm, src).into());
-                    }
-                }
-                "parameters" | "lambda_parameters" => {
-                    let mut c = n.walk();
-                    for p in n.named_children(&mut c) {
-                        bind_param(p, src, &mut defined);
-                    }
-                }
-                "assignment" | "augmented_assignment" | "for_statement" | "for_in_clause" => {
-                    if let Some(l) = n.child_by_field_name("left") {
-                        bind_targets(l, src, &mut defined);
-                    }
-                }
-                "named_expression" => {
-                    if let Some(nm) = n.child_by_field_name("name") {
-                        defined.insert(node_text(nm, src).into());
-                    }
-                }
-                "as_pattern" => {
-                    if let Some(a) = n.child_by_field_name("alias") {
-                        bind_targets(a, src, &mut defined);
-                    }
-                }
-                "global_statement" | "nonlocal_statement" | "case_clause" | "case_pattern" | "type_alias_statement" | "type_parameter" => bind_targets(n, src, &mut defined),
-                "except_clause" => check_bare_except(n, f, &mut out),
-                "default_parameter" | "typed_default_parameter" => check_mutable_default(n, f, &mut out),
-                "comparison_operator" => check_none_compare(n, f, &mut out),
-                "assert_statement" => {
-                    if let Some(c) = n.named_child(0) {
-                        if c.kind() == "tuple" && c.named_child_count() > 0 {
-                            let (l, col) = f.pos(n.start_byte());
-                            out.push(with_ctx(Finding::new("py.assert_tuple", "python", Category::Semantic, Severity::High, Confidence::Verified, "assert on a tuple is always true", &f.path, l, col).explain("`assert (cond, \"msg\")` asserts a non-empty tuple, which is always truthy, so the check never fails.").cause("Parentheses around the condition and the message.", "Confusion with function-call syntax.").impact("The safety check is silently disabled.").recommend("Write `assert cond, \"msg\"` without parentheses."), f));
-                        }
-                    }
-                }
-                _ => {}
+        walk_named(root, |n| match n.kind() {
+            "identifier" => idents.push(n),
+            "string" => {
+                string_text.push_str(node_text(n, src));
+                string_text.push('\n');
             }
+            "wildcard_import" => star_import = true,
+            "import_statement" | "import_from_statement" => {
+                let mut c = n.walk();
+                for ch in n.children_by_field_name("name", &mut c) {
+                    let (bound, node) = match ch.kind() {
+                        "aliased_import" => match ch.child_by_field_name("alias") {
+                            Some(a) => (node_text(a, src).to_string(), a),
+                            None => continue,
+                        },
+                        "dotted_name" => {
+                            let first = ch.named_child(0).unwrap_or(ch);
+                            let name = if n.kind() == "import_statement" {
+                                node_text(first, src)
+                            } else {
+                                node_text(ch, src)
+                            };
+                            (name.to_string(), first)
+                        }
+                        _ => continue,
+                    };
+                    defined.insert(bound.clone());
+                    imports.push((bound, node, n));
+                }
+            }
+            "function_definition" | "class_definition" => {
+                if let Some(nm) = n.child_by_field_name("name") {
+                    defined.insert(node_text(nm, src).into());
+                }
+            }
+            "parameters" | "lambda_parameters" => {
+                let mut c = n.walk();
+                for p in n.named_children(&mut c) {
+                    bind_param(p, src, &mut defined);
+                }
+            }
+            "assignment" | "augmented_assignment" | "for_statement" | "for_in_clause" => {
+                if let Some(l) = n.child_by_field_name("left") {
+                    bind_targets(l, src, &mut defined);
+                }
+            }
+            "named_expression" => {
+                if let Some(nm) = n.child_by_field_name("name") {
+                    defined.insert(node_text(nm, src).into());
+                }
+            }
+            "as_pattern" => {
+                if let Some(a) = n.child_by_field_name("alias") {
+                    bind_targets(a, src, &mut defined);
+                }
+            }
+            "global_statement"
+            | "nonlocal_statement"
+            | "case_clause"
+            | "case_pattern"
+            | "type_alias_statement"
+            | "type_parameter" => bind_targets(n, src, &mut defined),
+            "except_clause" => check_bare_except(n, f, &mut out),
+            "default_parameter" | "typed_default_parameter" => {
+                check_mutable_default(n, f, &mut out)
+            }
+            "comparison_operator" => check_none_compare(n, f, &mut out),
+            "assert_statement" => {
+                if let Some(c) = n.named_child(0) {
+                    if c.kind() == "tuple" && c.named_child_count() > 0 {
+                        let (l, col) = f.pos(n.start_byte());
+                        out.push(with_ctx(Finding::new("py.assert_tuple", "python", Category::Semantic, Severity::High, Confidence::Verified, "assert on a tuple is always true", &f.path, l, col).explain("`assert (cond, \"msg\")` asserts a non-empty tuple, which is always truthy, so the check never fails.").cause("Parentheses around the condition and the message.", "Confusion with function-call syntax.").impact("The safety check is silently disabled.").recommend("Write `assert cond, \"msg\"` without parentheses."), f));
+                    }
+                }
+            }
+            _ => {}
         });
 
         let builtins: HashSet<&str> = BUILTINS.iter().copied().collect();
-        let dynamic = src.contains("globals()") || src.contains("locals()") || src.contains("__getattr__") || src.contains("exec(");
+        let dynamic = src.contains("globals()")
+            || src.contains("locals()")
+            || src.contains("__getattr__")
+            || src.contains("exec(");
 
         // Undefined names
         if !star_import && !dynamic {
@@ -117,7 +296,11 @@ impl Analyzer for PythonAnalyzer {
             }
             let mut names: Vec<_> = undefined.into_iter().collect();
             names.sort_by_key(|(_, v)| v[0].start_byte());
-            let candidates: Vec<&str> = defined.iter().map(|s| s.as_str()).chain(builtins.iter().copied()).collect();
+            let candidates: Vec<&str> = defined
+                .iter()
+                .map(|s| s.as_str())
+                .chain(builtins.iter().copied())
+                .collect();
             for (name, uses) in names.into_iter().take(100) {
                 let first = uses[0];
                 let (l, c) = f.pos(first.start_byte());
@@ -130,7 +313,12 @@ impl Analyzer for PythonAnalyzer {
                     .recommend(match &suggestion { Some(s) => format!("Did you mean `{}`?", s), None => format!("Import or define `{}` before use.", name) });
                 for u in uses.iter().skip(1).take(5) {
                     let (ul, _) = f.pos(u.start_byte());
-                    fd = fd.evidence(Evidence::at("also_used", format!("also used on line {}", ul), &f.path, ul));
+                    fd = fd.evidence(Evidence::at(
+                        "also_used",
+                        format!("also used on line {}", ul),
+                        &f.path,
+                        ul,
+                    ));
                 }
                 if let Some(s) = suggestion {
                     fd = fd.fix(FixProposal { description: format!("Rename `{}` to `{}` ({} occurrence(s))", name, s, uses.len()), edits: uses.iter().map(|u| TextEdit { start: u.start_byte(), end: u.end_byte(), replacement: s.clone() }).collect(), side_effects: "Behaviour changes only if the intended name differs from the suggestion.".into(), output_encoding: None });
@@ -150,12 +338,20 @@ impl Analyzer for PythonAnalyzer {
             }
             let mut seen = HashSet::new();
             for (name, node, stmt) in &imports {
-                if counts.get(name.as_str()).copied().unwrap_or(0) > 0 || string_text.contains(name.as_str()) || name == "__future__" || stmt_is_future(*stmt, src) || !seen.insert(name.clone()) {
+                if counts.get(name.as_str()).copied().unwrap_or(0) > 0
+                    || string_text.contains(name.as_str())
+                    || name == "__future__"
+                    || stmt_is_future(*stmt, src)
+                    || !seen.insert(name.clone())
+                {
                     continue;
                 }
                 let (l, c) = f.pos(node.start_byte());
                 let mut fd = Finding::new("py.unused_import", "python", Category::Style, Severity::Low, Confidence::High, format!("`{}` is imported but never used", name), &f.path, l, c).explain("The imported name is never referenced in this file. Unused imports slow start-up and can hide circular-import problems.").recommend("Remove the import.");
-                let names_in_stmt = { let mut cc = stmt.walk(); stmt.children_by_field_name("name", &mut cc).count() };
+                let names_in_stmt = {
+                    let mut cc = stmt.walk();
+                    stmt.children_by_field_name("name", &mut cc).count()
+                };
                 if names_in_stmt == 1 && stmt.start_position().row == stmt.end_position().row {
                     let (s, e) = f.line_range(l);
                     fd = fd.fix(FixProposal { description: "Delete the import line".into(), edits: vec![TextEdit { start: s, end: e, replacement: String::new() }], side_effects: "If the module is imported for its side effects (registration, monkey-patching), removing it changes behaviour.".into(), output_encoding: None });
@@ -185,10 +381,24 @@ fn in_import(mut n: Node) -> bool {
 fn is_load_context(n: Node) -> bool {
     let Some(p) = n.parent() else { return true };
     match p.kind() {
-        "attribute" => p.child_by_field_name("attribute").map(|a| a.id() != n.id()).unwrap_or(true),
-        "keyword_argument" => p.child_by_field_name("name").map(|a| a.id() != n.id()).unwrap_or(true),
-        "dotted_name" | "aliased_import" | "import_statement" | "import_from_statement" | "global_statement" | "nonlocal_statement" => false,
-        "function_definition" | "class_definition" => p.child_by_field_name("name").map(|a| a.id() != n.id()).unwrap_or(true),
+        "attribute" => p
+            .child_by_field_name("attribute")
+            .map(|a| a.id() != n.id())
+            .unwrap_or(true),
+        "keyword_argument" => p
+            .child_by_field_name("name")
+            .map(|a| a.id() != n.id())
+            .unwrap_or(true),
+        "dotted_name"
+        | "aliased_import"
+        | "import_statement"
+        | "import_from_statement"
+        | "global_statement"
+        | "nonlocal_statement" => false,
+        "function_definition" | "class_definition" => p
+            .child_by_field_name("name")
+            .map(|a| a.id() != n.id())
+            .unwrap_or(true),
         _ => !in_import(n),
     }
 }
@@ -236,7 +446,10 @@ fn bind_targets(n: Node, src: &str, defined: &mut HashSet<String>) {
 }
 
 fn check_bare_except(n: Node, f: &SourceFile, out: &mut Vec<Finding>) {
-    let named: Vec<Node> = { let mut c = n.walk(); n.named_children(&mut c).collect() };
+    let named: Vec<Node> = {
+        let mut c = n.walk();
+        n.named_children(&mut c).collect()
+    };
     if named.len() == 1 && named[0].kind() == "block" {
         let (l, c) = f.pos(n.start_byte());
         let at = n.start_byte() + "except".len();
@@ -253,8 +466,18 @@ fn check_bare_except(n: Node, f: &SourceFile, out: &mut Vec<Finding>) {
 }
 
 fn check_mutable_default(n: Node, f: &SourceFile, out: &mut Vec<Finding>) {
-    let Some(v) = n.child_by_field_name("value") else { return };
-    let mutable = matches!(v.kind(), "list" | "dictionary" | "set" | "list_comprehension" | "dictionary_comprehension") || (v.kind() == "call" && matches!(v.child_by_field_name("function").map(|x| node_text(x, &f.text)), Some("list" | "dict" | "set")));
+    let Some(v) = n.child_by_field_name("value") else {
+        return;
+    };
+    let mutable = matches!(
+        v.kind(),
+        "list" | "dictionary" | "set" | "list_comprehension" | "dictionary_comprehension"
+    ) || (v.kind() == "call"
+        && matches!(
+            v.child_by_field_name("function")
+                .map(|x| node_text(x, &f.text)),
+            Some("list" | "dict" | "set")
+        ));
     if mutable {
         let (l, c) = f.pos(v.start_byte());
         out.push(with_ctx(
@@ -311,7 +534,9 @@ pub fn levenshtein(a: &str, b: &str) -> usize {
     for i in 1..=a.len() {
         let mut cur = vec![i; b.len() + 1];
         for j in 1..=b.len() {
-            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + if a[i - 1] == b[j - 1] { 0 } else { 1 });
+            cur[j] = (prev[j] + 1)
+                .min(cur[j - 1] + 1)
+                .min(prev[j - 1] + if a[i - 1] == b[j - 1] { 0 } else { 1 });
         }
         prev = cur;
     }
@@ -363,13 +588,23 @@ class A(object):
         return Optional
 "#;
         let r = run(src);
-        assert!(r.is_empty(), "{:?}", r.iter().map(|f| &f.title).collect::<Vec<_>>());
+        assert!(
+            r.is_empty(),
+            "{:?}",
+            r.iter().map(|f| &f.title).collect::<Vec<_>>()
+        );
     }
     #[test]
     fn other_rules() {
         let r = run("import json\ndef f(a=[]):\n    try:\n        assert (a, 'x')\n    except:\n        pass\n    return a == None\n");
         let i = ids(&r);
-        for want in ["py.unused_import", "py.mutable_default", "py.bare_except", "py.none_equality", "py.assert_tuple"] {
+        for want in [
+            "py.unused_import",
+            "py.mutable_default",
+            "py.bare_except",
+            "py.none_equality",
+            "py.assert_tuple",
+        ] {
             assert!(i.contains(&want), "missing {} in {:?}", want, i);
         }
     }

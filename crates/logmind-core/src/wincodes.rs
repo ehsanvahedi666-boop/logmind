@@ -51,7 +51,13 @@ impl WinEntry {
 fn hex_pat(hex: &str) -> String {
     let v = u32::from_str_radix(hex, 16).unwrap();
     let signed = v as i32;
-    let mut alts = vec![format!(r"0x0*{}\b", hex), format!(r"(?:exception|error|exit|status|return|result|stop)[ _]?(?:code|value)?[\s:=(]{{0,4}}{}\b", hex)];
+    let mut alts = vec![
+        format!(r"0x0*{}\b", hex),
+        format!(
+            r"(?:exception|error|exit|status|return|result|stop)[ _]?(?:code|value)?[\s:=(]{{0,4}}{}\b",
+            hex
+        ),
+    ];
     if v >= 0x8000_0000 {
         alts.push(format!(r"(?:^|[^\w.-]){}\b", v));
         alts.push(format!(r"(?:^|[^\w.]){}\b", signed));
@@ -62,7 +68,10 @@ fn hex_pat(hex: &str) -> String {
 /// Bug check codes appear as 0x0000000A, 0xA or by name; require a stop/bugcheck context for the
 /// short numeric forms so register dumps do not match.
 fn bugcheck_pat(code: u32, name: &str) -> String {
-    format!(r"(?i)(?:\b{}\b|(?:bug ?check|stop code|stop error|bugcheck ?code|BlueScreen|BCCode)\D{{0,24}}(?:0x)?0*{:x}\b)", name, code)
+    format!(
+        r"(?i)(?:\b{}\b|(?:bug ?check|stop code|stop error|bugcheck ?code|BlueScreen|BCCode)\D{{0,24}}(?:0x)?0*{:x}\b)",
+        name, code
+    )
 }
 
 macro_rules! e {
@@ -488,24 +497,63 @@ mod tests {
     }
     #[test]
     fn exception_codes_in_all_forms() {
-        assert_eq!(ids("Exception code: 0xc0000005")[0], "ntstatus.access_violation");
-        assert_eq!(ids("Process exited with code -1073741819.")[0], "ntstatus.access_violation");
+        assert_eq!(
+            ids("Exception code: 0xc0000005")[0],
+            "ntstatus.access_violation"
+        );
+        assert_eq!(
+            ids("Process exited with code -1073741819.")[0],
+            "ntstatus.access_violation"
+        );
         assert_eq!(ids("exit code 3221225477")[0], "ntstatus.access_violation");
-        assert_eq!(ids("Exception code: c0000409")[0], "ntstatus.stack_buffer_overrun");
-        assert!(ids("value 0x0000000a in register").is_empty(), "short bug check numbers need context");
-        assert_eq!(ids("The bugcheck was: 0x0000000a (0x0, 0x2, 0x0, 0xfffff80)")[0], "bugcheck.irql");
+        assert_eq!(
+            ids("Exception code: c0000409")[0],
+            "ntstatus.stack_buffer_overrun"
+        );
+        assert!(
+            ids("value 0x0000000a in register").is_empty(),
+            "short bug check numbers need context"
+        );
+        assert_eq!(
+            ids("The bugcheck was: 0x0000000a (0x0, 0x2, 0x0, 0xfffff80)")[0],
+            "bugcheck.irql"
+        );
         assert!(ids("Stop code: DPC_WATCHDOG_VIOLATION").contains(&"bugcheck.dpc_watchdog"));
-        assert_eq!(ids("Error 0x80070005: Access is denied.")[0], "hresult.access_denied");
+        assert_eq!(
+            ids("Error 0x80070005: Access is denied.")[0],
+            "hresult.access_denied"
+        );
     }
     #[test]
     fn events_installer_iis_sql() {
-        assert!(ids("Kernel-Power 41 The system has rebooted without cleanly shutting down first.").contains(&"event.kernel_power_41"));
-        assert!(ids("The device, \\Device\\Harddisk0\\DR0, has a bad block.").contains(&"event.disk_bad_block"));
-        assert_eq!(ids("MSI (s) (A0:B4) [12:00:01:123]: Product: X -- Installation failed. Error 1603")[0], "msi.1603");
-        assert_eq!(ids("Action ended 12:00:00: InstallFinalize. Return value 3.")[0], "msi.return_value_3");
-        assert_eq!(ids("HTTP Error 500.30 - ASP.NET Core app failed to start")[0], "iis.500_30");
-        assert_eq!(ids("Login failed for user 'app'. Reason: ... [CLIENT: 10.0.0.5]")[0], "sql.18456");
-        assert!(ids("UnicodeEncodeError: 'charmap' codec can't encode character '\\u0633'").contains(&"py.unicode_encode_console"));
+        assert!(ids(
+            "Kernel-Power 41 The system has rebooted without cleanly shutting down first."
+        )
+        .contains(&"event.kernel_power_41"));
+        assert!(
+            ids("The device, \\Device\\Harddisk0\\DR0, has a bad block.")
+                .contains(&"event.disk_bad_block")
+        );
+        assert_eq!(
+            ids("MSI (s) (A0:B4) [12:00:01:123]: Product: X -- Installation failed. Error 1603")[0],
+            "msi.1603"
+        );
+        assert_eq!(
+            ids("Action ended 12:00:00: InstallFinalize. Return value 3.")[0],
+            "msi.return_value_3"
+        );
+        assert_eq!(
+            ids("HTTP Error 500.30 - ASP.NET Core app failed to start")[0],
+            "iis.500_30"
+        );
+        assert_eq!(
+            ids("Login failed for user 'app'. Reason: ... [CLIENT: 10.0.0.5]")[0],
+            "sql.18456"
+        );
+        assert!(
+            ids("UnicodeEncodeError: 'charmap' codec can't encode character '\\u0633'")
+                .contains(&"py.unicode_encode_console")
+        );
         assert_eq!(find("The application-specific permission settings do not grant Local Activation permission")[0].severity, Severity::Info);
         assert!(ids("all good, port 41 open").is_empty());
     }
@@ -513,7 +561,12 @@ mod tests {
     fn every_entry_has_steps_and_valid_sig() {
         for e in ENTRIES.iter() {
             assert!(!e.steps.is_empty(), "{}", e.id);
-            assert!(e.sig.is_empty() || crate::knowledge::get(e.sig).is_some(), "{} maps to unknown signature {}", e.id, e.sig);
+            assert!(
+                e.sig.is_empty() || crate::knowledge::get(e.sig).is_some(),
+                "{} maps to unknown signature {}",
+                e.id,
+                e.sig
+            );
         }
     }
 }
