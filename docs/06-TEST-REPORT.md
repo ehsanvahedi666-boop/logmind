@@ -4,15 +4,18 @@
 
 | Suite | Command | Tests | Result |
 |---|---|---|---|
-| Core unit tests (now incl. JSON doctor, Windows knowledge base, event log/IIS parsers, hygiene, .reg/.bat/web.config/YAML traps, encoding-preserving fixes) | `cargo test -p logmind-core --lib` | 81 | **PASS** 81/81 |
+| Core unit tests (now incl. JSON doctor, Windows knowledge base, event log/IIS parsers, hygiene, .reg/.bat/web.config/YAML traps, encoding-preserving fixes) | `cargo test -p logmind-core --lib` | 82 | **PASS** 82/82 |
 | Labelled dataset (precision/recall) | `cargo test -p logmind-core --test dataset` | 1 | **PASS** |
 | Robustness, negative and security | `cargo test -p logmind-core --test robustness` | 12 | **PASS** 12/12 |
 | Diagnostic scenarios | `cargo test -p logmind-core --test scenarios` | 2 | **PASS** 2/2 |
 | CLI (unit + integration) | `cargo test -p logmind-cli` | 1 + 5 | **PASS** 6/6 |
 | Browser E2E (redesigned UI; assistant test replaced by command palette and Windows event tests) | `node tests/e2e/run.mjs` | 17 | **PASS** 17/17 |
-| Windows CI (build, tests, installer, acceptance) | `.github/workflows/ci.yml` | — | see the CI run recorded in the final report for this version |
+| CI run 48292873256 (commit 089455f), Linux job: tests, E2E 17/17, .deb build, desktop smoke under Xvfb | `.github/workflows/ci.yml` | — | **PASS** |
+| CI run 48292873256, Windows job (Windows Server 2022 Datacenter): tests, NSIS build, silent install, launch + database creation (27.8 MB working set), Start-menu shortcut, silent uninstall | `.github/workflows/ci.yml` | — | **PASS** |
 
-Not re-run for 0.2.0: the offline-namespace E2E run (§5), the `.deb` install test and the manual Windows 10/11 GUI checks (**NOT RUN**).
+Not re-run for 0.2.0: the offline-namespace E2E run (§5), the `.deb` install test and the manual Windows 10/11 GUI checks (**NOT RUN**). The Windows CI job runs on Windows Server 2022, not on desktop Windows 10/11.
+
+Installer from that run: `LogMind_0.2.0_x64-setup.exe`, SHA-256 `a68f55354ddc73b3e6e4e2a037c3a63b6eb5c74e2aa4419c49d521a5a73a0f6b`.
 
 ---
 
