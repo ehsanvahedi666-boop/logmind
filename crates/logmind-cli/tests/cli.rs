@@ -12,7 +12,7 @@ fn demo() -> String {
 fn version_and_matrix() {
     let o = bin().arg("--version").output().unwrap();
     assert!(o.status.success());
-    assert!(String::from_utf8_lossy(&o.stdout).contains("0.1"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains(env!("CARGO_PKG_VERSION")));
     let m = bin().arg("matrix").output().unwrap();
     assert!(m.status.success());
     assert!(String::from_utf8_lossy(&m.stdout).contains("Python"));

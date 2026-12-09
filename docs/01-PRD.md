@@ -15,7 +15,7 @@ LogMind is an offline-first desktop diagnostic workbench. It ingests technical f
 logs, configuration, manifests, structured data, whole project folders), runs deterministic
 analyzers, correlates the results into causal chains, separates root causes from symptoms, proposes
 reviewable fixes, applies them only with approval (with backup and undo), and re-verifies the
-result. AI is an optional explanation layer and is always labelled as hypothesis.
+result. Since 0.2.0 there is no AI layer: every explanation comes from parsers, rules and documented knowledge bases.
 
 ## 3. Target users
 
@@ -36,7 +36,7 @@ result. AI is an optional explanation layer and is always labelled as hypothesis
 6. Root cause engine: evidence graph, role classification (root cause / primary / secondary / symptom / independent), chains, confidence.
 7. Multi-file project analysis: unresolved relative imports, log stack frames linked to project source, dependency issues.
 8. Remediation: deterministic fixes with diff, side-effect notes, approval, backup, atomic write, undo, re-verification and regression check.
-9. AI layer: provider-independent trait; Offline (none), Ollama (local), OpenAI-compatible, Anthropic. Explicit consent, preview of exactly what is sent, secret redaction, keys in OS credential store.
+9. (Removed in 0.2.0.) The optional AI layer was removed at the owner's request; diagnosis is entirely deterministic. In its place: an expanded Windows knowledge base (exception codes, HRESULT, stop codes, events, MSI, Windows Update, IIS, SQL Server) and dedicated analyzers for Event Viewer exports, IIS logs, .reg/.bat files, web.config, text encodings and invisible characters.
 10. Reports: HTML, JSON, TXT, PDF; redaction of secrets; optional omission of code context.
 11. History: SQLite, per-analysis delete, purge all, retention days, "do not store code context" option.
 12. UI: dark/light themes, English (LTR) and Persian (RTL), all screens listed in §6.
@@ -47,17 +47,17 @@ result. AI is an optional explanation layer and is always labelled as hypothesis
 - Executing user code or tests (dynamic analysis). The verification system re-runs *static* analysis only.
 - Type checking at compiler level (e.g. full TypeScript type inference, Java type resolution).
 - PDF/DOCX/XLSX content analysis (identified; DOCX/XLSX text is extracted for secret scanning only — see support matrix).
-- Auto-updates (strategy documented, not implemented; no network calls are made by the app unless the user configures a remote AI provider).
+- Auto-updates (strategy documented, not implemented; the app contains no network code).
 
 ## 6. Screens
 
-Welcome/first launch · Dashboard · Analysis workspace (input, file explorer, viewer, findings, evidence/explanation/root-cause/fix panels) · Code viewer · Log viewer · Findings explorer · Finding details · Root-cause investigation · AI assistant · Fix review · Diff viewer · History · Report viewer · Settings · About & system diagnostics.
+Welcome/first launch · Dashboard · Analysis workspace (input, file explorer, viewer, findings, evidence/explanation/root-cause/fix panels) · Code viewer · Log viewer · Findings explorer · Finding details · Root-cause investigation · Fix review · Diff viewer · History · Report viewer · Settings · About & system diagnostics.
 
 ## 7. Functional requirements (abridged, each traced to tests in `docs/06-TEST-REPORT.md`)
 
 - FR-1 Every finding carries the standard model (§8).
 - FR-2 Severity ∈ {critical, high, medium, low, info}; confidence ∈ {verified, high, medium, low}; independent fields.
-- FR-3 Findings from AI are `source=ai` and `confidence ≤ medium`; never `verified`.
+- FR-3 (Removed in 0.2.0: there is no AI source.)
 - FR-4 The app never writes a user file without an explicit approve action; a backup is created first; undo restores byte-identical content (SHA-256 checked).
 - FR-5 No network I/O unless a remote provider is configured *and* consent given *and* the user confirms the send preview.
 - FR-6 Files > 64 MiB are refused; logs are processed in streaming mode with bounded memory; per-file findings are capped (2,000) with a visible "truncated" notice.

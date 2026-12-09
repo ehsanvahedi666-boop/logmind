@@ -1,18 +1,19 @@
 # LogMind
 
-An offline-first desktop diagnostic workbench for **source code, logs, stack traces and configuration**. LogMind:
+An offline desktop diagnostic workbench for **source code, configuration, logs, stack traces and Windows error data**. LogMind:
 
 - finds real problems with real parsers;
 - links symptoms to their root cause;
 - proposes fixes that you review in a diff before anything on disk changes.
 
-- **Deterministic first.** Every finding has an exact location, evidence, a severity and a *separate* confidence. AI is optional and its output is always labelled as a hypothesis.
-- **Private by default.** No telemetry and no network access, unless you configure a remote AI provider *and* confirm each request after seeing exactly what will be sent.
+- **Deterministic.** Every finding comes from a parser, a rule or a documented knowledge base, with an exact location, evidence, a severity, a *separate* confidence and step-by-step fix instructions. There is no AI component.
+- **Windows-aware.** Event Viewer exports, IIS logs, NTSTATUS/HRESULT/stop codes, MSI and Windows Update errors, `.reg`/batch scripts, web.config, and the encoding/line-ending problems Windows tools create (UTF-16 from PowerShell, BOMs, legacy code pages).
+- **Private.** No telemetry and no network code at all: nothing you analyze leaves the computer.
 - **English and Persian (RTL)**, dark and light themes.
 
 Persian user guide: [`docs/fa/user-manual.md`](docs/fa/user-manual.md) · Installation: [`docs/fa/installation.md`](docs/fa/installation.md)
 
-## Status (0.1.0)
+## Status (0.2.0)
 
 | | |
 |---|---|
@@ -24,7 +25,7 @@ Persian user guide: [`docs/fa/user-manual.md`](docs/fa/user-manual.md) · Instal
 
 ```
 crates/logmind-core   engine: detection, analyzers, log engine, project correlation, RCA,
-                      remediation, storage (SQLite), reports (HTML/PDF/JSON/TXT), AI gate, v1 API
+                      remediation, storage (SQLite), reports (HTML/PDF/JSON/TXT), Windows knowledge base, v1 API
 crates/logmind-cli    `logmind` CLI: analyze, matrix, bench, serve-dev (test bridge)
 src-tauri             desktop shell: a single IPC command `api` → Service::call
 ui                    vanilla ES-module frontend, no bundler, fonts bundled

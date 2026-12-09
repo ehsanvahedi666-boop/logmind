@@ -1,5 +1,23 @@
 # 06 — Test report
 
+## 0.2.0 run (2026-12-09, Linux x86_64 container)
+
+| Suite | Command | Tests | Result |
+|---|---|---|---|
+| Core unit tests (now incl. JSON doctor, Windows knowledge base, event log/IIS parsers, hygiene, .reg/.bat/web.config/YAML traps, encoding-preserving fixes) | `cargo test -p logmind-core --lib` | 81 | **PASS** 81/81 |
+| Labelled dataset (precision/recall) | `cargo test -p logmind-core --test dataset` | 1 | **PASS** |
+| Robustness, negative and security | `cargo test -p logmind-core --test robustness` | 12 | **PASS** 12/12 |
+| Diagnostic scenarios | `cargo test -p logmind-core --test scenarios` | 2 | **PASS** 2/2 |
+| CLI (unit + integration) | `cargo test -p logmind-cli` | 1 + 5 | **PASS** 6/6 |
+| Browser E2E (redesigned UI; assistant test replaced by command palette and Windows event tests) | `node tests/e2e/run.mjs` | 17 | **PASS** 17/17 |
+| Windows CI (build, tests, installer, acceptance) | `.github/workflows/ci.yml` | — | see the CI run recorded in the final report for this version |
+
+Not re-run for 0.2.0: the offline-namespace E2E run (§5), the `.deb` install test and the manual Windows 10/11 GUI checks (**NOT RUN**).
+
+---
+
+## 0.1.0 run
+
 Release candidate: 0.1.0 · Date: 2026-12-08 · Environment: Linux x86_64 container (Intel Xeon @ 2.10 GHz, 4 vCPU, 16 GB RAM), Rust stable, Chromium (Playwright) for browser E2E, Xvfb for the desktop smoke test.
 
 Every result below comes from a command run in that environment. States: **PASS**, **FAIL**, **SKIP**, **NOT RUN** (could not be run here), **NOT VERIFIED** (built or written, but its behaviour was not observed).

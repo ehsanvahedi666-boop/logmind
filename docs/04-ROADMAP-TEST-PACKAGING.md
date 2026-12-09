@@ -20,7 +20,7 @@
 | M1 | Docs, workspace, core model, detection, input | unit tests for detection & input pass |
 | M2 | Analyzers: structured, manifests, code (15 grammars), security, logs, docs | per-analyzer fixtures pass |
 | M3 | Project correlation + RCA + knowledge base | AC-3 |
-| M4 | Remediation, verification, storage, reports, AI layer | AC-4, report tests |
+| M4 | Remediation, verification, storage, reports (AI layer removed in 0.2.0) | AC-4, report tests |
 | M5 | Service API, CLI, dev bridge; Tauri shell | API integration tests |
 | M6 | Frontend: design system + all screens | E2E suite (AC-5) |
 | M7 | Security & performance pass, dataset metrics | security tests, perf report |

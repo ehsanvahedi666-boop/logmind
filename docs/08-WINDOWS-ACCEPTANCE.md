@@ -49,4 +49,4 @@ One core test and one robustness test are Unix-only (symlink tests) and are not 
 
 - Paths: the engine normalizes `\` to `/` for display and for stack-frame matching, and uses `std::path` for I/O. Windows path handling is exercised by the test suite on Windows (project analysis, stack-frame linking, CLI): PASS in CI.
 - Long paths (> 260 characters) depend on the OS long-path setting.
-- Credential Manager access through `keyring` is NOT VERIFIED on Windows.
+- (0.2.0) Credential Manager is no longer used: the `keyring` dependency was removed with the AI layer.

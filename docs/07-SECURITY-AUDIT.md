@@ -7,9 +7,8 @@ Scope: LogMind 0.1.0 (engine, desktop shell, UI, development bridge, installers)
 | Asset | Threat |
 |---|---|
 | User source code, logs, configuration | Disclosure (network, reports, history), modification without consent |
-| Secrets inside analyzed files | Leakage through the UI, reports, AI prompts, history database |
+| Secrets inside analyzed files | Leakage through the UI, reports, history database |
 | User's file system | Writes outside the approved file, overwriting inputs, execution of analyzed content |
-| AI API keys | Disclosure (database, logs, UI) |
 
 Attacker models:
 
@@ -27,9 +26,10 @@ Attacker models:
 | S4 | XXE | quick-xml does not resolve entities; any `<!ENTITY` is reported as a warning | `robustness::xml_entities_are_reported_and_never_expanded` |
 | S5 | Path traversal / link escape | Directory walking does not follow symlinks; ignored directories (`.git`, `node_modules`, …); `read_source` serves only files that belong to the analysis | `symlinks_are_not_followed_out_of_the_project`; `service::tests` checks that `read_source` for `../../etc/passwd` fails; E2E test 1 checks the bridge static server |
 | S6 | Writes only with consent | A fix needs a server-side preview and an `expected_sha256` that matches the reviewed preview (TOCTOU guard). Before writing: verified backup, then atomic temp-file + rename. Undo is refused if the file changed after apply. Pasted input can never be written. Reports refuse to overwrite an analyzed input | `service::tests`, E2E tests 7, 8 and 12 |
-| S7 | Secret leakage | Secret values are masked when the finding is created. The UI text and the AI prompts pass through `redact()`, and private-key blocks are removed. Reports strip absolute paths | `secrets_never_appear_in_findings_or_reports` (all 4 report formats), E2E test 11 (no absolute paths) |
-| S8 | No silent network | The engine has no network code outside `ai/`. Remote providers require three things: (a) a provider configured; (b) `consent_remote = true` in Settings; (c) for every request, a preview of the exact redacted payload and a single-use token (5 min) bound to a fingerprint of the settings. https is required except for loopback | `ai::tests` (consent gate, token reuse, settings change invalidates the token, http refused for non-loopback) |
-| S9 | API keys | Stored in the OS credential store (`keyring`: Windows Credential Manager / Secret Service / Keychain), never in SQLite or in `settings_get` output; `ai_status` exposes only `has_key` | code review; `service.rs` |
+| S7 | Secret leakage | Secret values are masked when the finding is created. The UI text passes through `redact()`, and private-key blocks are removed. Reports strip absolute paths | `secrets_never_appear_in_findings_or_reports` (all 4 report formats), E2E test 11 (no absolute paths) |
+| S8 | No network at all | Since 0.2.0 the product contains no network code: the AI layer (the only HTTP client, `ureq`) and the credential-store dependency (`keyring`) were removed. `cargo tree -p logmind-core` lists no HTTP or TLS crate; Tauri has no http plugin; the CSP allows only `self` and IPC | `cargo tree` check in `11-OFFLINE-VERIFICATION.md`; E2E settings test asserts that no provider setting exists |
+| S9 | Fixes never change encoding silently | Patched text is re-encoded in the file's original encoding (UTF-8 BOM, UTF-16LE/BE, Latin-1) unless the fix explicitly converts it; the conversion is shown in the review dialog, and verification analyses the exact bytes to be written | `remediation::tests::fixes_preserve_bom_and_utf16`, `encoding_only_fix_converts_utf16_to_utf8_and_verifies` |
+| S15 | Trojan Source | Bidirectional control characters in code/config are reported as Critical/High with a removal fix | `hygiene::tests` |
 | S10 | IPC surface | One Tauri command, `api`. The `v1.` prefix is checked. Each method is matched explicitly and its parameters use `deny_unknown_fields`. Tauri capabilities: `core:default` plus the dialog open/save/message/ask permissions only — no fs, shell or http plugins | `service::tests` (unknown method, unknown field), `src-tauri/capabilities/default.json` |
 | S11 | WebView hardening | Strict CSP (`default-src 'self'`, no remote scripts, no `eval`), `freezePrototype`. All UI text is set through text nodes. The one `innerHTML` use is the static icon table. Report previews render in a `sandbox=""` iframe, and the HTML report carries its own CSP `default-src 'none'` | `tauri.conf.json`, `ui/js/dom.js`, `report.rs` |
 | S12 | Development bridge | Opt-in command (`serve-dev`) for testing only. It binds `127.0.0.1` only, with a random 256-bit token per run, constant-time comparison, `Bearer` auth on `/api`, and static files served only from the UI directory through `safe_join`. It is not part of the installed product's UI | E2E test 1, `cli::tests::safe_join_blocks_traversal` |
@@ -41,6 +41,6 @@ Attacker models:
 1. **Trust in the WebView.** A compromise of the UI layer (no known path, because all content is local and the CSP is strict) could call `analyze_paths` on any path the user can read and view its redacted text. This is inherent to an analysis tool that reads arbitrary user-chosen files.
 2. **Unsigned installer.** SmartScreen will warn, and the user cannot verify the publisher. Mitigation: publish SHA-256 sums (`release/SHA256SUMS`). Code signing requires a certificate, which is a paid external service and needs owner approval.
 3. **WebView2 bootstrapper.** The online installer downloads WebView2 from Microsoft when it is missing; this is the only network access during installation. The offline installer variant is not built in this environment (§ Windows acceptance).
-4. **Remote AI.** After the user confirms, the redacted excerpt goes to the chosen provider. Redaction is pattern-based and may miss unusual secret formats. The preview dialog shows the exact text so the user can decide.
+4. (Removed in 0.2.0: there is no remote AI.)
 5. **Secret detection is heuristic.** There are known gaps: base64-encoded or split secrets, and high-entropy values under generic key names.
 6. **Dependency audit.** `cargo audit` and `npm audit` were not run: their advisory databases need network access to hosts this environment does not allow. Status: **NOT RUN**. The CI pipeline is the place to add them.

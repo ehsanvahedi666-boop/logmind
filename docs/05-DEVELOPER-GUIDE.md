@@ -38,7 +38,7 @@ Confidence guidelines:
 | `medium` | heuristics, signature-based links |
 | `low` | weak hypotheses |
 
-AI output is never `verified`.
+There is no AI component (removed in 0.2.0); every finding comes from a parser, rule, correlation or knowledge base.
 
 ## Adding an API method
 

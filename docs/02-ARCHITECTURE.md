@@ -10,8 +10,6 @@
 | Structured formats | `serde_json`, `yaml-rust2`, `toml`, `quick-xml`, `csv`, custom INI/.env parsers | Mature, positional errors | — |
 | Persistence | **SQLite** via `rusqlite` (bundled) | Zero-admin, single file, transactional; bundled build avoids DLL issues on Windows | JSON files (no querying/retention), embedded KV (no SQL) |
 | Diff | `similar` | Myers/Patience diff, unified output | — |
-| HTTP (AI only) | `ureq` (rustls) | Small, synchronous, no async runtime coupling; only linked code path that touches the network | reqwest (heavier) |
-| Secrets | `keyring` (Windows Credential Manager / Secret Service / keyutils) | API keys never stored in SQLite or config files | Plaintext config |
 | Frontend | **Vanilla ES modules + CSS custom properties**, no bundler, no framework | Nothing to download at runtime, tiny memory footprint, no supply-chain surface from 1,000 npm packages, CSP `script-src 'self'` | React/Vue (unneeded weight for this UI size) |
 | Fonts | Inter, JetBrains Mono, Vazirmatn (OFL) bundled as WOFF2 | Offline, correct Persian shaping | CDN fonts (violates offline rule) |
 | E2E testing | Playwright (Chromium) against the real backend through a localhost dev bridge (`logmind serve-dev`) | WebDriver for WebKitGTK is fragile in CI; the bridge exercises the same `Service::call` dispatcher that the Tauri command uses | — |
@@ -57,14 +55,17 @@
 | `remediation` | Fix proposals, diff, apply with backup, undo, verification | `preview`, `apply`, `undo`, `verify` |
 | `report` / `pdf` | HTML/JSON/TXT/PDF export with redaction | `render(&AnalysisResult, Format, &Options)` |
 | `storage` | SQLite schema, migrations, history, settings, retention | `Store` |
-| `ai` | Provider trait, offline explainer, Ollama, OpenAI-compatible, Anthropic, redaction, consent | `trait AiProvider` |
-| `redact` | Secret masking used by reports and AI | `redact(text)` |
+| `wincodes` | Windows knowledge base: NTSTATUS, HRESULT, stop codes, events, MSI, Windows Update, IIS, SQL Server, runtime messages | `find(text)`, `get(id)` |
+| `analyzers::json_doctor` | Error-tolerant JSON scanner: every problem in one pass with exact edits; dialects | `diagnose(text)` |
+| `analyzers::eventlog` | Event Viewer CSV/text/XML, wevtutil, Get-WinEvent, IIS W3C | `EventLogAnalyzer` |
+| `analyzers::hygiene` | Encoding, line endings, invisible/bidi characters, Windows file names | `HygieneAnalyzer` |
+| `analyzers::winfiles` | .reg, .bat/.cmd, web.config, XML entities, YAML type traps, .evtx/.dmp guidance | `WinFilesAnalyzer` |
+| `redact` | Secret masking used by findings and reports | `redact(text)` |
 | `service` | Versioned JSON API (`v1.*`) shared by Tauri and dev bridge | `Service::call(method, params)` |
 | `engine` | Orchestration, progress, cancellation, concurrency limit | `Engine::run(job)` |
 
 Adding a language = add grammar crate + one entry in `analyzers/code/languages.rs`. Adding a format =
-implement `Analyzer` and register it in `analyzers::registry()`. Adding an AI provider = implement
-`AiProvider` and register in `ai::build_provider`.
+implement `Analyzer` and register it in `analyzers::registry()`. 
 
 ## 4. Internal API (v1)
 
@@ -106,19 +107,15 @@ Threat model: the *input files are hostile* (crafted to crash parsers, exfiltrat
 | Binary | Never decoded as text |
 | IPC | One command, method allow-list, typed params, Tauri capability file grants only `core:default`, `dialog` open/save; CSP `default-src 'self'`; no `shell` plugin |
 | Writes | Only via `fix_apply` after preview; content hash must match the preview (TOCTOU guard); write to temp file in same dir + atomic rename; backup in app-data `backups/` with SHA-256 |
-| Secrets | Detected secrets are masked in findings at creation time; reports and AI payloads pass through `redact`; API keys only in OS keyring |
-| Network | Only `ai` module links an HTTP client; requires provider ≠ offline, consent flag, per-send preview token (single use, 5 min) |
+| Secrets | Detected secrets are masked in findings at creation time; reports pass through `redact` |
+| Network | No network code: the core links no HTTP/TLS crate (`cargo tree -p logmind-core` shows none); the UI CSP allows only `self` and Tauri IPC |
 | Localhost | Dev bridge binds `127.0.0.1`, random 256-bit token per run, refuses missing/invalid `Authorization`; not shipped in the installer |
 | Errors | Errors returned to UI contain no stack traces or absolute paths outside the analysis set |
 | Supply chain | `Cargo.lock` committed, `cargo audit` in CI, no runtime npm dependencies, SHA-256 manifest of release artifacts |
 
-## 7. AI architecture
+## 7. Diagnosis without AI (0.2.0)
 
-```
-trait AiProvider { fn id(&self)->&str; fn is_remote(&self)->bool; fn complete(&self, req:&AiRequest)->Result<AiResponse> }
-```
-Providers: `offline` (deterministic, knowledge-base explanation; always available), `ollama` (localhost HTTP, local model chosen by user), `openai_compatible` (any `/v1/chat/completions` endpoint), `anthropic` (`/v1/messages`).
-Flow: UI asks → `ai_preview` builds the prompt from the finding, evidence and a bounded code window (±20 lines), runs `redact`, returns the *exact* payload text + a one-time token → user confirms → `ai_ask` sends. Output is rendered under a "Hypothesis — not verified" banner and can be converted to a note, never to a verified finding or an applied fix. Timeouts 60 s, max output tokens configurable, HTTP errors surfaced verbatim (minus secrets). The deterministic engine never depends on AI.
+The AI layer was removed. Explanations, causes and fix steps come from three deterministic sources: the analyzers' own rules, the failure-signature table (`knowledge.rs`, used by root-cause analysis) and the Windows knowledge base (`wincodes.rs`). Each `Finding` carries `fix_steps` (numbered instructions shown in the inspector) and, when safe, a `FixProposal` with exact byte edits and an optional `output_encoding` (encoding-only fixes such as UTF-16 → UTF-8). Fix previews re-encode the patched text in the file's original encoding unless the fix converts it, and verification re-analyses the exact bytes that will be written.
 
 ## 8. Concurrency and lifecycle
 

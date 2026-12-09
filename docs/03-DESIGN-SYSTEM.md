@@ -35,16 +35,32 @@ Typography: Inter (UI, 13px base, 1.45 line height), JetBrains Mono (code/data, 
 Spacing: 4px grid — `--s1:4px … --s8:32px`. Radius: 6px controls, 10px cards/dialogs. Motion: 120ms
 ease-out for hover/focus, 180ms for panels; disabled under `prefers-reduced-motion`.
 
-## Layout
+## Layout (0.2.0)
 
 ```
-┌ rail (56px) ┬ context sidebar (260px, resizable) ┬ main (flex) ──────────────┬ inspector (380px) ┐
-│ nav icons   │ file explorer / filters             │ code or log viewer        │ finding details   │
-│             │                                     │ + findings table (split)  │ evidence / RCA /  │
-│             │                                     │                           │ fix / AI tabs     │
-└─────────────┴─────────────────────────────────────┴───────────────────────────┴───────────────────┘
-status bar: engine state · mode (Offline/Remote) · analysis time · selection
+┌ sidebar (232px, Ctrl+B collapses to 60px) ┬ top bar: breadcrumbs · command palette (Ctrl+K) · Paste · Open ┐
+│ ANALYZE   Dashboard                        ├ files (248px) ┬ code / log viewer ──────────┬ inspector (440px) ─┤
+│           Analysis workspace  [n]          │ tree with     │ (virtualised, markers)      │ issue header       │
+│           Findings explorer                │ per-file      ├ splitter ───────────────────┤ Overview · Evidence│
+│           Root cause                       │ counts        │ findings table + filters    │ Root cause · Fix   │
+│ LIBRARY   History · Reports                │               │                             │                    │
+│ Settings · About · Collapse                │               │                             │                    │
+└────────────────────────────────────────────┴───────────────┴─────────────────────────────┴────────────────────┘
+status bar: job progress · analysis summary · "Offline · no network access" · build mode
 ```
+
+Design references (researched 2026-12-09) and what was taken from each:
+
+- **Sentry issue details** — information hierarchy: the issue header (severity, confidence, role, title,
+  location) comes first, then the code frame, then the step-by-step resolution; secondary metadata last.
+- **Linear UI refresh** — navigation recedes: a quiet, labelled sidebar that collapses (automatically in
+  the workspace below 1680 px), low-chroma neutral surfaces, a single accent, and a command palette.
+- Severity colours are the only saturated hues, so problems stand out against neutral chrome.
+
+The inspector's Overview tab shows, in order: what is wrong → code at this location → Windows reference
+(code/event names) → numbered fix steps (`Finding.fix_steps`) → automatic-fix call-out → direct cause /
+root cause / impact → details (ID, rule, category, verification).
+
 All horizontal positions use logical properties (`margin-inline-start`, `inset-inline-end`), so RTL
 mirrors automatically; code, diffs and paths are forced `dir="ltr"` inside RTL.
 

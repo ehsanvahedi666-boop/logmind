@@ -23,4 +23,4 @@
 
 ## UI
 18. **The findings table shows at most 1,500 rows.** Use the filters to reach the rest.
-19. **The AI assistant keeps the conversation only for the current analysis in memory**; it is not stored in history.
+19. (Resolved in 0.2.0: the AI assistant was removed.)
