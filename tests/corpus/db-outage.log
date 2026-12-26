@@ -1,0 +1,10 @@
+2026-11-30 09:00:00,001 INFO  api Starting api v2.3.1
+2026-11-30 09:00:00,120 INFO  api Connected to postgres at db.internal:5432
+2026-11-30 09:12:41,551 ERROR db.pool could not connect to server: Connection refused (Is the server running on host "db.internal" and accepting TCP/IP connections on port 5432?)
+2026-11-30 09:12:41,560 ERROR api GET /orders failed: 500 Internal Server Error
+2026-11-30 09:12:42,002 WARN  api retrying database connection (attempt 1/5)
+2026-11-30 09:12:42,118 ERROR api GET /orders/17 failed: 500 Internal Server Error
+2026-11-30 09:12:43,004 ERROR db.pool could not connect to server: Connection refused (Is the server running on host "db.internal" and accepting TCP/IP connections on port 5432?)
+2026-11-30 09:12:43,210 ERROR api POST /checkout failed: 500 Internal Server Error
+2026-11-30 09:12:44,330 ERROR api GET /orders failed: 500 Internal Server Error
+2026-11-30 09:12:45,912 ERROR api health check failed: upstream timed out after 3000 ms

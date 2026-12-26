@@ -185,6 +185,18 @@ pub struct Finding {
     pub source: Source,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chain_id: Option<String>,
+    /// When the event was logged (log-type findings only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<EventTime>,
+}
+
+/// Parsed event times of a log finding, in milliseconds since the Unix epoch (see `timeparse`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EventTime {
+    pub first_ms: i64,
+    pub last_ms: i64,
+    /// A full calendar date was present, so the time can be compared across files.
+    pub precise: bool,
 }
 
 impl Finding {
@@ -238,6 +250,7 @@ impl Finding {
             related: vec![],
             source,
             chain_id: None,
+            time: None,
         }
         .with_id()
     }

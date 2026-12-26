@@ -1,0 +1,8 @@
+version: 3.10
+services:
+  web:
+    image: shop:1.0
+    ports:
+      - 22:22
+    environment:
+      MODE: prod

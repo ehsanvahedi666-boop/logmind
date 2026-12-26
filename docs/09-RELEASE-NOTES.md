@@ -1,5 +1,30 @@
 # 09 — Release notes
 
+## LogMind 0.3.0
+
+**Log analysis and root cause (engine)**
+- One clock for all logs: ISO 8601 with offsets, syslog, Apache/IIS access logs, Windows `5/1/2024 10:00:00 PM`, dotted European dates, RFC 1123, Java/Go default dates and epoch fields in JSON logs are converted to a common time; clock-only logs handle midnight roll-over.
+- Error groups are found with Drain-style template mining instead of exact text: "Login failed for user alice" and "… bob" are one group with the values listed, while different failures that look alike stay separate.
+- Error bursts are detected statistically (modified z-score over the real timeline) and point to the first error of the burst as the likely trigger.
+- Slow operations: p50/p95/p99 and the slowest operations by name.
+- Root-cause analysis weighs how close in time a possible cause is, ignores causes more than an hour before the effect, works across several log files, and explains each link with the time gap and a score. Each chain starts with the incident timeline.
+
+**Fixed (found by the new stress tests)**
+- A crash in the event-log format detector on files whose 8 192nd byte falls inside a multi-byte character.
+- Two fixes that start at the same position (an insertion and a replacement) could not be combined; "repair all" failed on some JSON files.
+- CSV rows containing only spaces were reported as rows with the wrong number of fields.
+- Large JSON files: diagnosis was quadratic; a 5.5 MB file took about 5 minutes in 0.2.0 and now takes a quarter of a second.
+- A YAML file nested tens of thousands of levels deep could crash the program (stack overflow); such files are now reported as `yaml.too_deep`.
+- YAML errors at the very end of a file pointed one line past the end.
+
+**Performance**
+- Log analysis does much more than in 0.2.0 and is about twice as fast as the first 0.3.0 build: ~20 MiB/s on a 200 000-line log. Peak memory of the benchmark fell from 255 to 200 MB.
+
+**Testing**
+- New stress suite: every automatic fix in the test corpora must pass its own verification (32 rules), mutation fuzzing of every corpus file (hundreds of thousands of inputs in release runs), random bytes under every supported extension, determinism and thread-independence, timestamp formats checked against each other for 5 000 random dates, and a 120 000-line performance budget.
+- A second labelled corpus for Windows and broken files (19 files, precision and recall 1.0).
+- A throughput guard (every analyzer on 28 large valid and broken inputs), a 50 000-level nesting test in 10 formats, and a differential test of the fast timestamp parser.
+
 ## LogMind 0.2.0
 
 **Removed**

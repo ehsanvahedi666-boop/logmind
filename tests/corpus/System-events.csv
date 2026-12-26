@@ -1,0 +1,7 @@
+Level,Date and Time,Source,Event ID,Task Category
+Error,11/30/2026 9:15:00 AM,Application Error,1000,(100),"Faulting application name: shop.exe, version: 1.0.0.0
+Faulting module name: ntdll.dll, version: 10.0.19041.1
+Exception code: 0xc0000374"
+Critical,11/30/2026 9:14:00 AM,Microsoft-Windows-Kernel-Power,41,(63),The system has rebooted without cleanly shutting down first.
+Error,11/30/2026 9:13:00 AM,Microsoft-Windows-DistributedCOM,10016,None,The application-specific permission settings do not grant Local Activation permission for the COM Server application
+Error,11/30/2026 9:10:00 AM,Disk,7,None,"The device, \Device\Harddisk0\DR0, has a bad block."

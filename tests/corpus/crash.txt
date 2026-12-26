@@ -1,0 +1,3 @@
+Process exited with code -1073741819
+Error: 0x80070005 Access is denied while writing C:\ProgramData\Shop\cache.bin
+STOP CODE: CRITICAL_PROCESS_DIED

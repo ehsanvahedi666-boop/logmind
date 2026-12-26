@@ -5,3 +5,5 @@
 *.ico binary
 *.icns binary
 *.woff2 binary
+# Corpus files are deliberately broken (CRLF, BOM, UTF-16, mixed endings): never convert them.
+tests/corpus/** -text

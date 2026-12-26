@@ -8,12 +8,13 @@ An offline desktop diagnostic workbench for **source code, configuration, logs, 
 
 - **Deterministic.** Every finding comes from a parser, a rule or a documented knowledge base, with an exact location, evidence, a severity, a *separate* confidence and step-by-step fix instructions. There is no AI component.
 - **Windows-aware.** Event Viewer exports, IIS logs, NTSTATUS/HRESULT/stop codes, MSI and Windows Update errors, `.reg`/batch scripts, web.config, and the encoding/line-ending problems Windows tools create (UTF-16 from PowerShell, BOMs, legacy code pages).
+- **Rigorous log engine.** One clock for every timestamp format, Drain template mining, statistical burst detection (modified z-score) and time-weighted root-cause scoring across files.
 - **Private.** No telemetry and no network code at all: nothing you analyze leaves the computer.
 - **English and Persian (RTL)**, dark and light themes.
 
 Persian user guide: [`docs/fa/user-manual.md`](docs/fa/user-manual.md) · Installation: [`docs/fa/installation.md`](docs/fa/installation.md)
 
-## Status (0.2.0)
+## Status (0.3.0)
 
 | | |
 |---|---|
@@ -30,6 +31,7 @@ crates/logmind-cli    `logmind` CLI: analyze, matrix, bench, serve-dev (test bri
 src-tauri             desktop shell: a single IPC command `api` → Service::call
 ui                    vanilla ES-module frontend, no bundler, fonts bundled
 tests/dataset         labelled dataset (precision/recall gate)
+tests/corpus          labelled Windows / broken-file corpus, also the fuzzing seed set
 tests/e2e             Playwright end-to-end tests (real UI + real engine)
 testdata              fixtures (demo project, DB-outage log)
 docs                  PRD, architecture, design system, test/security/performance/offline reports

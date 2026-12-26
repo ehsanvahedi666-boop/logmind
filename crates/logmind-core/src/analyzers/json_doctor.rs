@@ -536,14 +536,12 @@ struct Parser<'a> {
     /// Open containers: (token index, is_object)
     stack: Vec<(usize, bool)>,
     depth_exceeded: bool,
+    nls: Vec<usize>,
 }
 
-fn line_of(t: &str, off: usize) -> usize {
-    t[..off.min(t.len())]
-        .bytes()
-        .filter(|&b| b == b'\n')
-        .count()
-        + 1
+/// 1-based line of a byte offset; `nls` holds the offsets of every '\n' (binary search).
+fn line_of(nls: &[usize], off: usize) -> usize {
+    nls.partition_point(|&p| p < off) + 1
 }
 
 impl<'a> Parser<'a> {
@@ -561,7 +559,7 @@ impl<'a> Parser<'a> {
     }
 
     fn missing_comma(&mut self, after: usize, next: &Token, in_object: bool) {
-        let nl = line_of(self.t, next.s);
+        let nl = line_of(&self.nls, next.s);
         self.diags.push(
             Diag::new("json.missing_comma", format!("Missing comma between {}", if in_object { "properties" } else { "array elements" }), after, next.e)
                 .explain(format!("Two {} follow each other without a comma. The parser stops at line {} with \"expected `,`\", but the comma is missing at the end of the previous value.", if in_object { "properties" } else { "elements" }, nl))
@@ -780,7 +778,6 @@ impl<'a> Parser<'a> {
 
     fn container(&mut self, depth: usize, obj: bool) -> usize {
         let open = self.peek().unwrap().clone();
-        let open_line = line_of(self.t, open.s);
         self.stack.push((self.i, obj));
         self.i += 1;
         let close = if obj { Tk::RBrace } else { Tk::RBrack };
@@ -803,6 +800,8 @@ impl<'a> Parser<'a> {
                 return tk.e;
             }
             if tk.k == wrong {
+                // Computed only here: counting lines for every container made large files O(n²).
+                let open_line = line_of(&self.nls, open.s);
                 let (o, c) = if obj { ('{', '}') } else { ('[', ']') };
                 self.diags.push(
                     Diag::new("json.mismatched_bracket", format!("'{}' closes the '{}' opened on line {}", self.txt(&tk), o, open_line), tk.s, tk.e)
@@ -979,7 +978,7 @@ impl<'a> Parser<'a> {
             let opener = self.toks[ti].clone();
             let innermost = self.toks[self.stack.last().unwrap().0].clone();
             let at = self.t.trim_end().len();
-            let mut d = Diag::new("json.unclosed", format!("{} never closed: '{}' opened on line {}{}", if o { "Object" } else { "Array" }, if o { '{' } else { '[' }, line_of(self.t, innermost.s), if self.stack.len() > 1 { format!(" ({} containers left open)", self.stack.len()) } else { String::new() }), innermost.s, innermost.e)
+            let mut d = Diag::new("json.unclosed", format!("{} never closed: '{}' opened on line {}{}", if o { "Object" } else { "Array" }, if o { '{' } else { '[' }, line_of(&self.nls, innermost.s), if self.stack.len() > 1 { format!(" ({} containers left open)", self.stack.len()) } else { String::new() }), innermost.s, innermost.e)
                 .explain("The document ends while one or more objects/arrays are still open. Either closing brackets are missing at the end, or the file was cut off while being written (disk full, crash, interrupted download or copy).")
                 .cause("Missing closing bracket(s) or a truncated file.")
                 .recommend(format!("Add the missing closer(s) {} at the correct place.", closers))
@@ -990,7 +989,7 @@ impl<'a> Parser<'a> {
                 d.cause = format!(
                     "{} The outermost unclosed container starts on line {}.",
                     d.cause,
-                    line_of(self.t, opener.s)
+                    line_of(&self.nls, opener.s)
                 );
             }
             self.diags.push(d);
@@ -1051,6 +1050,12 @@ pub fn diagnose(text: &str) -> Diagnosis {
         diags: vec![],
         stack: vec![],
         depth_exceeded: false,
+        nls: text
+            .bytes()
+            .enumerate()
+            .filter(|(_, b)| *b == b'\n')
+            .map(|(i, _)| i)
+            .collect(),
     };
     let (pd, too_deep) = p.run();
     diags.extend(pd);

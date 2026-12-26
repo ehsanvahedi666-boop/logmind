@@ -5,6 +5,7 @@
 
 pub mod analyzers;
 pub mod detect;
+pub mod drain;
 pub mod input;
 pub mod knowledge;
 pub mod model;
@@ -19,4 +20,6 @@ pub mod rca;
 pub mod remediation;
 pub mod report;
 pub mod service;
+pub mod stats;
 pub mod storage;
+pub mod timeparse;

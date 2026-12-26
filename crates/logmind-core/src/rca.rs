@@ -40,10 +40,18 @@ fn first_seen(f: &Finding) -> Option<&str> {
 }
 
 /// Ordering of two log findings: Some(true) if a happened before b.
-/// Comparable ISO timestamps win (event-log exports list newest first, so line order lies there);
-/// then the parser's chronological sequence number; then line order within one file.
+/// Parsed event times win when they can be compared (both carry a full date, or both come from
+/// the same file); event-log exports list newest first, so line order lies there. Then ISO
+/// `first_seen` strings, then the parser's sequence number, then line order within one file.
 fn before(a: &Finding, b: &Finding) -> Option<bool> {
-    let iso = |x: &str| x.as_bytes().get(4) == Some(&b'-') && x.len() >= 19;
+    if let (Some(x), Some(y)) = (a.time, b.time) {
+        if ((x.precise && y.precise) || a.file == b.file) && x.first_ms != y.first_ms {
+            return Some(x.first_ms < y.first_ms);
+        }
+    }
+    let iso = |x: &str| {
+        x.as_bytes().get(4) == Some(&b'-') && x.is_char_boundary(19.min(x.len())) && x.len() >= 19
+    };
     if let (Some(x), Some(y)) = (first_seen(a), first_seen(b)) {
         if iso(x) && iso(y) && x[..19] != y[..19] {
             return Some(x[..19] < y[..19]);
@@ -63,6 +71,46 @@ fn before(a: &Finding, b: &Finding) -> Option<bool> {
     }
     None
 }
+
+/// How long after the cause's last occurrence the effect started (0 while the cause is ongoing).
+/// None when the two times cannot be compared.
+fn gap_ms(cause: &Finding, effect: &Finding) -> Option<i64> {
+    let (x, y) = (cause.time?, effect.time?);
+    if !((x.precise && y.precise) || cause.file == effect.file) {
+        return None;
+    }
+    Some((y.first_ms - x.last_ms).max(0))
+}
+
+/// An effect more than this long after its cause's last occurrence is not linked to it.
+pub const INCIDENT_WINDOW_MS: i64 = 60 * crate::timeparse::MINUTE;
+/// Time constant of the proximity weight: after a five-minute gap the weight is e^-1 ≈ 0.37.
+const PROXIMITY_TAU_MS: f64 = 5.0 * 60_000.0;
+
+/// Score of the hypothesis "a caused b" in 0..1, with its parts for the explanation.
+/// prior: how often this kind of failure is an upstream cause (root 1.0, intermediate 0.7,
+/// symptom 0.4); proximity: e^(−gap/5 min), or 0.5 when only the line order is known;
+/// specificity: 0.5 when the effect is an unclassified error.
+fn score(kind_a: Kind, gap: Option<i64>, effect_sig: &str) -> (f64, f64, f64) {
+    let prior = match kind_a {
+        Kind::Root => 1.0,
+        Kind::Intermediate => 0.7,
+        Kind::Symptom => 0.4,
+    };
+    let proximity = match gap {
+        Some(g) => (-(g as f64) / PROXIMITY_TAU_MS).exp(),
+        None => 0.5,
+    };
+    let spec = if effect_sig == "generic.error" {
+        0.5
+    } else {
+        1.0
+    };
+    (prior * (0.4 + 0.6 * proximity) * spec, prior, proximity)
+}
+
+/// (score, prior, proximity, gap, cause index, cause signature, effect signature)
+type Candidate<'a> = (f64, f64, f64, Option<i64>, usize, &'a str, &'a str);
 
 fn kind_of(s: &str) -> Kind {
     knowledge::get(s).map(|x| x.kind).unwrap_or(Kind::Symptom)
@@ -172,7 +220,7 @@ pub fn investigate(r: &mut AnalysisResult) {
         }
         let fb = &r.findings[b];
         let sb = sigs(fb);
-        let mut best: Option<(u8, usize, &str, &str)> = None;
+        let mut best: Option<Candidate> = None;
         for &a in &logs {
             if a == b {
                 continue;
@@ -181,27 +229,33 @@ pub fn investigate(r: &mut AnalysisResult) {
             if before(fa, fb) != Some(true) {
                 continue;
             }
+            let gap = gap_ms(fa, fb);
+            if gap.is_some_and(|g| g > INCIDENT_WINDOW_MS) {
+                continue;
+            }
             for sa in sigs(fa) {
                 for &s in &sb {
-                    if knowledge::can_cause(sa, s) {
-                        let rank = knowledge::rank(kind_of(sa));
-                        let better = match best {
-                            None => true,
-                            Some((br, bi, _, _)) => {
-                                rank < br
-                                    || (rank == br && before(fa, &r.findings[bi]) == Some(true))
-                            }
-                        };
-                        if better {
-                            best = Some((rank, a, sa, s));
+                    if !knowledge::can_cause(sa, s) {
+                        continue;
+                    }
+                    let (sc, prior, prox) = score(kind_of(sa), gap, s);
+                    let better = match best {
+                        None => true,
+                        Some((bs, _, _, _, bi, _, _)) => {
+                            sc > bs + 1e-9
+                                || ((sc - bs).abs() <= 1e-9
+                                    && before(fa, &r.findings[bi]) == Some(true))
                         }
+                    };
+                    if better {
+                        best = Some((sc, prior, prox, gap, a, sa, s));
                     }
                 }
             }
         }
-        if let Some((_, a, sa, s)) = best {
+        if let Some((sc, prior, prox, gap, a, sa, s)) = best {
             let fa = &r.findings[a];
-            let conf = if s == "generic.error" {
+            let conf = if s == "generic.error" || sc < 0.45 {
                 Confidence::Low
             } else {
                 Confidence::Medium
@@ -210,7 +264,21 @@ pub fn investigate(r: &mut AnalysisResult) {
             let sig_b = knowledge::get(s)
                 .map(|x| x.title)
                 .unwrap_or("an unclassified error");
-            links.push(Link { parent: a, child: b, confidence: conf, reason: format!("\"{}\" (line {}) occurs before \"{}\" (line {}). Known failure pattern: {} can cause {}.", fa.title, fa.line, fb.title, fb.line, sig_a, sig_b) });
+            let cause = format!("\"{}\" ({}:{})", fa.title, fa.file, fa.line);
+            let when = match gap {
+                Some(0) => format!("while {} was still occurring", cause),
+                Some(g) => format!("{} after {}", crate::timeparse::human_gap(g), cause),
+                None => format!("after {} in the same file", cause),
+            };
+            links.push(Link {
+                parent: a,
+                child: b,
+                confidence: conf,
+                reason: format!(
+                    "\"{}\" ({}:{}) started {}. Known failure pattern: {} can cause {}. Score {:.2} (cause prior {:.1} × time proximity {:.2}).",
+                    fb.title, fb.file, fb.line, when, sig_a, sig_b, sc, prior, prox
+                ),
+            });
         }
     }
 
@@ -272,6 +340,31 @@ pub fn investigate(r: &mut AnalysisResult) {
             }
             if let Some(l) = parent_of.get(&m) {
                 reasoning.push(l.reason.clone());
+            }
+        }
+        let times: Vec<EventTime> = std::iter::once(root)
+            .chain(members.iter().copied())
+            .filter_map(|i| r.findings[i].time)
+            .collect();
+        if times.len() >= 2 {
+            let precise = times.iter().all(|t| t.precise);
+            let t0 = times.iter().map(|t| t.first_ms).min().unwrap_or(0);
+            let t1 = times.iter().map(|t| t.last_ms).max().unwrap_or(t0);
+            if precise
+                || members
+                    .iter()
+                    .all(|&m| r.findings[m].file == r.findings[root].file)
+            {
+                reasoning.insert(
+                    0,
+                    format!(
+                        "Incident timeline: {} to {} ({}), {} related findings.",
+                        crate::timeparse::show(t0, precise),
+                        crate::timeparse::show(t1, precise),
+                        crate::timeparse::human_gap(t1 - t0),
+                        members.len() + 1
+                    ),
+                );
             }
         }
         let root_sig_kind = sigs(&r.findings[root]).first().map(|s| kind_of(s));
@@ -427,6 +520,86 @@ mod tests {
                 .count()
                 == 2
         );
+    }
+
+    fn analyze(files: &[(&str, &str)]) -> AnalysisResult {
+        let mut v = vec![];
+        for (name, text) in files {
+            v.extend(LogAnalyzer.analyze(&SourceFile::from_text(name, text, None)));
+        }
+        let mut r = result(v);
+        investigate(&mut r);
+        r
+    }
+
+    #[test]
+    fn causes_far_outside_the_incident_window_are_not_linked() {
+        let r = analyze(&[(
+            "x.log",
+            "2024-05-01 08:00:00 ERROR write failed: No space left on device\n2024-05-01 17:00:00 ERROR GET /a 500 Internal Server Error\n",
+        )]);
+        assert!(r.chains.is_empty(), "{:?}", r.chains);
+        let r = analyze(&[(
+            "x.log",
+            "2024-05-01 08:00:00 ERROR write failed: No space left on device\n2024-05-01 08:20:00 ERROR GET /a 500 Internal Server Error\n",
+        )]);
+        assert_eq!(r.chains.len(), 1);
+        assert!(
+            r.chains[0]
+                .reasoning
+                .iter()
+                .any(|x| x.contains("20 min 0 s after")),
+            "{:?}",
+            r.chains[0].reasoning
+        );
+        assert!(r.chains[0].reasoning[0]
+            .starts_with("Incident timeline: 2024-05-01 08:00:00 to 2024-05-01 08:20:00"));
+    }
+
+    #[test]
+    fn root_cause_found_across_files_by_time() {
+        // The database log is listed second, but its disk-full error happened first.
+        let r = analyze(&[
+            (
+                "app.log",
+                "2024-05-01T10:00:05Z ERROR could not connect to server: Connection refused (db:5432)\n2024-05-01T10:00:06Z ERROR GET /orders 500 Internal Server Error\n",
+            ),
+            (
+                "postgres.log",
+                "2024-05-01 12:00:00.100 +0200 PANIC could not write to file \"pg_wal/xlogtemp.31\": No space left on device\n",
+            ),
+        ]);
+        let disk = r
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "log.disk.full")
+            .unwrap();
+        assert_eq!(disk.role, Role::RootCause);
+        assert_eq!(r.chains.len(), 1, "{:?}", r.chains);
+        assert_eq!(r.chains[0].members.len(), 2);
+        assert!(r.chains[0]
+            .reasoning
+            .iter()
+            .any(|x| x.contains("postgres.log")));
+    }
+
+    #[test]
+    fn closer_cause_of_the_same_kind_wins() {
+        let r = analyze(&[(
+            "x.log",
+            "2024-05-01 10:00:00 ERROR getaddrinfo ENOTFOUND api.partner.example\n2024-05-01 10:29:00 ERROR SSLHandshakeException: PKIX path building failed\n2024-05-01 10:30:00 ERROR GET /pay 502 Bad Gateway\n",
+        )]);
+        let http = r
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "log.http.5xx")
+            .unwrap();
+        let tls = r
+            .findings
+            .iter()
+            .find(|f| f.rule_id == "log.tls.failure")
+            .unwrap();
+        assert_eq!(http.related, vec![tls.id.clone()]);
     }
 
     #[test]

@@ -87,7 +87,9 @@ pub struct Verification {
 
 pub fn apply_edits(text: &str, edits: &[TextEdit]) -> Result<String> {
     let mut e: Vec<&TextEdit> = edits.iter().collect();
-    e.sort_by_key(|x| std::cmp::Reverse(x.start));
+    // Last edit first; at the same start, the range before the insertion, so an insertion at
+    // the start of a replaced range ends up in front of the replacement.
+    e.sort_by_key(|x| std::cmp::Reverse((x.start, x.end)));
     let mut out = text.to_string();
     let mut last_start = usize::MAX;
     for ed in e {

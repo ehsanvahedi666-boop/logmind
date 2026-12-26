@@ -8,7 +8,19 @@ use std::path::PathBuf;
 
 #[test]
 fn dataset_precision_recall() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/dataset");
+    measure("tests/dataset");
+}
+
+/// Windows and broken-file corpus (event logs, IIS, .reg/.bat, web.config, encodings, Trojan Source).
+#[test]
+fn corpus_precision_recall() {
+    measure("tests/corpus");
+}
+
+fn measure(set: &str) {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(set);
     let expect: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(dir.join("expect.json")).unwrap()).unwrap();
     let engine = Engine::new(1);
@@ -46,8 +58,9 @@ fn dataset_precision_recall() {
     let precision = tp as f64 / (tp + fp).max(1) as f64;
     let recall = tp as f64 / (tp + fn_).max(1) as f64;
     println!(
-        "{}\n\nfiles {}  TP {}  FP {}  FN {}  precision {:.3}  recall {:.3}",
+        "{}\n\n{}: files {}  TP {}  FP {}  FN {}  precision {:.3}  recall {:.3}",
         report.join("\n"),
+        set,
         expect.len(),
         tp,
         fp,

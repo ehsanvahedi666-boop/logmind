@@ -28,7 +28,11 @@ pub enum Format {
 }
 
 pub fn detect_format(f: &SourceFile) -> Option<Format> {
-    let head = &f.text[..f.text.len().min(8192)];
+    let mut cut = f.text.len().min(8192);
+    while !f.text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let head = &f.text[..cut];
     let first = head
         .lines()
         .next()
@@ -589,6 +593,22 @@ fn events(f: &SourceFile, recs: Vec<Rec>, fmt: Format) -> Vec<Finding> {
             fd = fd.evidence(Evidence::new("last_seen", ts.clone()));
         }
         fd = fd.evidence(Evidence::new("seq", format!("{:08}", seq)));
+        if let Some(t0) =
+            r.ts.as_deref()
+                .and_then(|t| crate::timeparse::find(t, None))
+        {
+            let t1 = last
+                .ts
+                .as_deref()
+                .and_then(|t| crate::timeparse::find(t, None))
+                .map(|t| t.ms)
+                .unwrap_or(t0.ms);
+            fd.time = Some(crate::model::EventTime {
+                first_ms: t0.ms.min(t1),
+                last_ms: t0.ms.max(t1),
+                precise: t0.precise,
+            });
+        }
         for s in &sigs {
             fd = fd.evidence(Evidence::new("signature", s.id));
         }
@@ -886,6 +906,13 @@ fn w3c(f: &SourceFile) -> Vec<Finding> {
         ));
         if !ts.is_empty() {
             fd = fd.evidence(Evidence::new("first_seen", ts.clone()));
+            if let Some(t0) = crate::timeparse::find(ts, None) {
+                fd.time = Some(crate::model::EventTime {
+                    first_ms: t0.ms,
+                    last_ms: t0.ms,
+                    precise: t0.precise,
+                });
+            }
         }
         if *status >= 500 {
             fd = fd.evidence(Evidence::new("signature", "http.5xx"));

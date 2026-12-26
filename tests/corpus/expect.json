@@ -1,0 +1,81 @@
+{
+ "System-events.csv": [
+  "log.win.event.disk_bad_block",
+  "log.win.event.kernel_power_41",
+  "log.win.ntstatus.heap_corruption"
+ ],
+ "appsettings.json": [
+  "json.leading_zero",
+  "json.missing_comma",
+  "json.non_json_literal",
+  "json.trailing_comma",
+  "json.windows_path_backslash"
+ ],
+ "backup.ps1": [
+  "text.ps1_utf8_no_bom"
+ ],
+ "bom-config.json": [
+  "text.utf8_bom"
+ ],
+ "compose.yaml": [
+  "text.nbsp",
+  "yaml.port_sexagesimal",
+  "yaml.version_float"
+ ],
+ "crash.txt": [
+  "log.win.bugcheck.critical_process_died",
+  "log.win.hresult.access_denied",
+  "log.win.ntstatus.access_violation"
+ ],
+ "db-outage.log": [
+  "log.db.connection_refused",
+  "log.http.5xx",
+  "log.net.timeout",
+  "log.retry"
+ ],
+ "deploy-crlf.sh": [
+  "text.crlf_in_shell_script"
+ ],
+ "install.bat": [
+  "bat.delayed_expansion",
+  "bat.missing_label",
+  "text.lf_in_batch"
+ ],
+ "mixed-endings.txt": [],
+ "nbsp.py": [
+  "syntax.error",
+  "text.nbsp"
+ ],
+ "package-utf16.json": [
+  "text.utf16"
+ ],
+ "settings-trailing.json": [
+  "json.trailing_comma",
+  "json.windows_path_escape_trap"
+ ],
+ "shop-settings.reg": [
+  "reg.abbreviated_root",
+  "reg.dword_format",
+  "reg.single_backslash"
+ ],
+ "trojan.js": [
+  "text.bidi_control"
+ ],
+ "u_ex240501.log": [
+  "iis.slow_requests",
+  "iis.status.500"
+ ],
+ "unix-batch.bat": [
+  "text.lf_in_batch"
+ ],
+ "web.config": [
+  "webconfig.custom_errors_off",
+  "webconfig.debug_true",
+  "webconfig.duplicate_app_setting",
+  "webconfig.http_errors_detailed",
+  "xml.unescaped_ampersand"
+ ],
+ "zw.yaml": [
+  "text.zero_width"
+ ]
+}

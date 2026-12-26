@@ -12,7 +12,18 @@
 
 The i5-3470's single-thread speed is in the same range as this vCPU. The engine is limited to `min(cores−1, 3)` worker threads (3 on both machines). Expect numbers of the same order on the target, but treat this as an estimate: **NOT VERIFIED**.
 
-## 2. Engine throughput (`logmind bench --lines 200000`, release build, 3 threads)
+## 2a. 0.3.0 measurements (`logmind bench --lines 200000`, release build, 3 threads, 8 runs)
+
+| Input | Size | Time | Notes |
+|---|---|---|---|
+| Synthetic application log, 200k lines | 14.6 MB | 673–731 ms (~20 MiB/s) | Now also: timestamps on one clock, Drain mining, latency percentiles, burst statistics. Before the 0.3.0 tuning the same build took 1.4–1.6 s. |
+| Python source, 5,000 functions | 388 KB | 188–226 ms | unchanged |
+| JSON document | 5.5 MB | 221–240 ms (~23 MiB/s) | **0.2.0 needed about 300 s** for this file (quadratic line counting in the JSON doctor); fixed |
+| Engine peak RSS for the three inputs | — | 200 MB | 0.2.0 build: 255 MB; the parsed JSON tree is now dropped before diagnosis |
+
+Tuning in 0.3.0, measured with valgrind instruction counts on 20 000 lines: the operation name of a timed line is computed only when a latency finding is reported (and cached), frame patterns run only on indented lines, INFO/DEBUG lines skip header detection, ISO timestamps use a hand-written parser (checked against the regex by a differential test), level and duration patterns are ASCII-only. Log analysis per line went from ≈ 50 000 to ≈ 25 000 instructions.
+
+## 2. Engine throughput, 0.1.0 (`logmind bench --lines 200000`, release build, 3 threads)
 
 | Input | Size | Time | Throughput | Notes |
 |---|---|---|---|---|

@@ -1,5 +1,29 @@
 # 06 — Test report
 
+## 0.3.0 run (2026-12-26, Linux x86_64 container)
+
+| Suite | Command | Tests | Result |
+|---|---|---|---|
+| Core unit tests (now incl. time engine, Drain template mining, robust statistics, RCA scoring, a differential test of the fast ISO parser against the regex on 200 000 generated strings) | `cargo test -p logmind-core --lib` | 104 | **PASS** 104/104 |
+| Labelled datasets: `tests/dataset` (44 files) and the new Windows/broken-file corpus `tests/corpus` (19 files) | `cargo test -p logmind-core --test dataset -- --nocapture` | 2 | **PASS** — dataset TP 20 FP 0 FN 0; corpus TP 42 FP 0 FN 0 (precision and recall 1.000 on both) |
+| Stress suite (new): every automatic fix in the corpora passes its own verification (32 rules); mutation fuzzing; random bytes under every extension; determinism across 1 and 3 threads; clean files stay clean; 5 000 random dates × 8 timestamp formats; 120 000-line log budget; 50 000-level nesting in 10 formats | `cargo test -p logmind-core --test stress` | 8 | **PASS** 8/8 |
+| Heavy fuzzing, release build, 2 500 mutations per corpus file and seeds 1–5 (177 500 inputs per seed, 887 500 in all) plus seed 7 × 2 000 | `LM_FUZZ_SEED=n LM_FUZZ_ITERS=2500 cargo test --release -p logmind-core --test stress mutation` | — | **PASS** after the fixes below; slowest single input 342 ms |
+| Throughput guard (new): 28 large valid and broken inputs, every analyzer ≤ 2 s in release | `cargo test --release -p logmind-core --test perf_probe` | 1 | **PASS** |
+| Robustness, scenarios, CLI | `cargo test --workspace` | 12 + 2 + 6 | **PASS** |
+| Browser E2E | `node tests/e2e/run.mjs` | 17 | **PASS** 17/17 |
+
+Defects found by the new tests and fixed in 0.3.0:
+
+| Found by | Defect | Fix |
+|---|---|---|
+| mutation fuzzing | event-log detector panicked when byte 8 192 fell inside a multi-byte character | cut at a character boundary |
+| mutation fuzzing | "repair all" on JSON failed ("overlapping edit") when an insertion and a replacement started at the same offset | edits are applied end-first with the range ordering fixed |
+| mutation fuzzing | CSV rows of spaces reported as wrong field counts | whitespace-only rows ignored |
+| mutation fuzzing | YAML errors at the end of a file pointed one line past the last line | clamped to the last line |
+| mutation fuzzing | 9-digit epoch timestamps were not read | pattern widened, range starts at 2000 |
+| nesting test | 50 000 nested YAML sequences overflowed the stack and killed the process | depth pre-check (`yaml.too_deep`) and 32 MiB worker stacks |
+| throughput guard / bench | JSON diagnosis was quadratic (line numbers recounted from the file start for every bracket): a 5.5 MB file took **300 s** in 0.2.0 | line index with binary search: 0.23 s |
+
 ## 0.2.0 run (2026-12-09, Linux x86_64 container)
 
 | Suite | Command | Tests | Result |

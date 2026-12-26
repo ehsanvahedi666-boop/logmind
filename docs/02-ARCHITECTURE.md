@@ -60,6 +60,9 @@
 | `analyzers::eventlog` | Event Viewer CSV/text/XML, wevtutil, Get-WinEvent, IIS W3C | `EventLogAnalyzer` |
 | `analyzers::hygiene` | Encoding, line endings, invisible/bidi characters, Windows file names | `HygieneAnalyzer` |
 | `analyzers::winfiles` | .reg, .bat/.cmd, web.config, XML entities, YAML type traps, .evtx/.dmp guidance | `WinFilesAnalyzer` |
+| `timeparse` | Timestamps of every common log format → milliseconds since the epoch; midnight/year roll-over for clock-only formats | `find(line, year) -> Option<Stamp>`, `Clock` |
+| `drain` | Log template mining (Drain fixed-depth tree, He et al., ICWS 2017) with LogMind's safe-merge rule and signature partitions | `Drain::add(key, masked) -> template id` |
+| `stats` | Nearest-rank percentiles, modified z-score (Iglewicz & Hoaglin), error-burst detection | `percentile`, `modified_z`, `detect_burst` |
 | `redact` | Secret masking used by findings and reports | `redact(text)` |
 | `service` | Versioned JSON API (`v1.*`) shared by Tauri and dev bridge | `Service::call(method, params)` |
 | `engine` | Orchestration, progress, cancellation, concurrency limit | `Engine::run(job)` |
@@ -116,6 +119,14 @@ Threat model: the *input files are hostile* (crafted to crash parsers, exfiltrat
 ## 7. Diagnosis without AI (0.2.0)
 
 The AI layer was removed. Explanations, causes and fix steps come from three deterministic sources: the analyzers' own rules, the failure-signature table (`knowledge.rs`, used by root-cause analysis) and the Windows knowledge base (`wincodes.rs`). Each `Finding` carries `fix_steps` (numbered instructions shown in the inspector) and, when safe, a `FixProposal` with exact byte edits and an optional `output_encoding` (encoding-only fixes such as UTF-16 → UTF-8). Fix previews re-encode the patched text in the file's original encoding unless the fix converts it, and verification re-analyses the exact bytes that will be written.
+
+## 7a. Log and root-cause algorithms (0.3.0)
+
+1. **Common clock.** Every log line's timestamp is converted to milliseconds since the epoch (`timeparse`). Offsets (`+02:00`, `-0430`, `Z`) are applied; times without a zone are taken as written. Stamps without a date (`10:00:00`) or a year (syslog) are marked *imprecise*: they are only compared within their own file, and a per-file `Clock` handles midnight and New Year roll-over.
+2. **Template mining.** Messages are masked (numbers, ids, IPs, quoted values) and grouped with the Drain algorithm (prefix depth 2, similarity 0.5, wildcards count half). Two LogMind rules keep distinct failures apart: templates are partitioned by the matched failure signatures and Windows codes, and a position only becomes `<*>` when the differing tokens look like values or follow a slot word (`user alice`, `host db1`, `key=`). "Failed to open file" and "Failed to parse file" therefore stay separate, while "Login failed for user alice/bob" merge. The values seen at each wildcard are kept as evidence.
+3. **Error bursts.** Error events per minute (wider buckets for long logs, ≤ 20 000 buckets, empty minutes count as zero) are scored with the modified z-score `0.6745·(x − median)/MAD`, falling back to the mean absolute deviation when MAD = 0. A burst needs z > 3.5, ≥ 5 errors in the peak bucket and ≥ 10 in the window; the first error in the window is reported as the likely trigger and linked.
+4. **Latency.** Nearest-rank p50/p95/p99 overall and per operation (message template without the duration); the five slowest operations are listed.
+5. **Root-cause scoring.** For every effect, each earlier finding whose signature can cause it is scored `prior × (0.4 + 0.6·e^(−gap/5 min)) × specificity`: prior 1.0 for root-type, 0.7 intermediate, 0.4 symptom signatures; gap = time from the cause's last occurrence to the effect's first (0 while the cause is still happening); specificity 0.5 for unclassified errors. Links with a gap over 60 minutes are not made. With precise times this works across files (a database log and an application log). The best-scoring cause is linked, and the reasoning states the gap and the score; chains open with the incident timeline.
 
 ## 8. Concurrency and lifecycle
 

@@ -29,7 +29,14 @@ fn db_outage_log_heads_the_chain_and_http_errors_are_symptoms() {
         .iter()
         .filter(|f| f.title.contains("500 Internal Server Error"))
         .collect();
-    assert_eq!(http.len(), 3);
+    // Template mining groups "GET /orders" and "GET /orders/17"; POST /checkout stays separate.
+    assert_eq!(
+        http.len(),
+        2,
+        "{:?}",
+        http.iter().map(|f| &f.title).collect::<Vec<_>>()
+    );
+    assert!(http.iter().any(|f| f.title.ends_with("(×3)")));
     assert!(http
         .iter()
         .all(|f| f.role == Role::Symptom && f.chain_id == db.chain_id));

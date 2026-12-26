@@ -48,6 +48,9 @@ impl Engine {
             pool: rayon::ThreadPoolBuilder::new()
                 .num_threads(threads.max(1))
                 .thread_name(|i| format!("lm-analyze-{}", i))
+                // Parsers recurse on nested input; a large stack keeps hostile files from
+                // crashing the process (depth limits in the analyzers are the first line).
+                .stack_size(32 << 20)
                 .build()
                 .expect("thread pool"),
         }
