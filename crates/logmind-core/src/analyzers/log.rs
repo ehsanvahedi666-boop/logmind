@@ -19,6 +19,8 @@ use std::collections::{BTreeMap, HashMap};
 static TS: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"^\[?(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?)\]?|^([A-Z][a-z]{2}\s+\d{1,2}\s\d{2}:\d{2}:\d{2})|\[(\d{2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2}\s[+-]\d{4})\]|^(\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)").unwrap()
 });
+static ZONE_AFTER_TS: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^\s+(?:[+-]\d{2}:?\d{2}|UTC|GMT|Z)\b").unwrap());
 static LEVEL: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"(?i-u)\b(FATAL|CRITICAL|CRIT|EMERG|ALERT|ERROR|ERR|SEVERE|WARN|WARNING|NOTICE|INFO|DEBUG|TRACE)\b|"level"\s*:\s*"(\w+)""#).unwrap()
 });
@@ -138,6 +140,10 @@ fn message_slice(line: &str) -> &str {
     if let Some(m) = TS.find(s) {
         if m.start() == 0 {
             s = &s[m.end()..];
+            // A zone written after the time (" +0200", " UTC") belongs to the timestamp.
+            if let Some(z) = ZONE_AFTER_TS.find(s) {
+                s = &s[z.end()..];
+            }
         }
     }
     if let Some(m) = LEVEL.find(s) {
@@ -209,6 +215,7 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
     let mut durations: Vec<(f64, u32, &str)> = vec![];
     let mut clock = timeparse::Clock::default();
     let mut last_t: Option<Stamp> = None;
+    let mut span: Option<(i64, i64)> = None; // first and last time of any line
     let mut current: Option<usize> = None; // event accepting frames
     let mut in_py_tb: Option<usize> = None;
     let mut pending_py_chain = false;
@@ -231,6 +238,9 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
         } else if let Some(st) = line_stamp(raw) {
             last_t = Some(clock.push(st));
             last_ts = Some(timeparse::iso(st.ms));
+        }
+        if let Some(t) = last_t {
+            span = Some(span.map_or((t.ms, t.ms), |(a, b)| (a.min(t.ms), b.max(t.ms))));
         }
         let level = parse_level(raw);
         if let Some(l) = level {
@@ -578,8 +588,14 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
         if first.level == Level::Warn {
             sev = sev.min(Severity::Medium);
         }
-        let title = redact::redact(&first.title);
         let count = members.len();
+        // Positions whose value differs between occurrences read <*> in the title, so the
+        // group is not named after whichever value happened to come first.
+        let title = redact::redact(&generalise(
+            &first.title,
+            tpl,
+            members.iter().map(|&m| events[m].title.as_str()),
+        ));
         let rule = match (win, sig) {
             (Some(w), _) => format!("log.win.{}", w.id),
             (None, Some(s)) => format!("log.{}", s.id),
@@ -829,7 +845,7 @@ fn analyze_log(f: &SourceFile) -> Vec<Finding> {
         .filter_map(|(i, e)| e.t.map(|t| (t.ms, i)))
         .collect();
     let times: Vec<i64> = err.iter().map(|x| x.0).collect();
-    if let Some(b) = stats::detect_burst(&times) {
+    if let Some(b) = stats::detect_burst_within(&times, span) {
         let trig_i = err[b.first].1;
         let trig = &events[trig_i];
         let precise = trig.t.map(|t| t.precise).unwrap_or(false);
@@ -1002,6 +1018,45 @@ fn wildcard_values<'a>(tpl: &str, titles: impl Iterator<Item = &'a str>) -> Vec<
     out
 }
 
+/// `title` with the tokens at varying wildcard positions of `tpl` replaced by `<*>`; unchanged
+/// when the tokens cannot be aligned or nothing varies.
+fn generalise<'a>(title: &str, tpl: &str, titles: impl Iterator<Item = &'a str>) -> String {
+    let t: Vec<&str> = tpl.split_whitespace().collect();
+    let own: Vec<&str> = title.split_whitespace().collect();
+    if own.len() != t.len() || template(title).split_whitespace().count() != t.len() {
+        return title.to_string();
+    }
+    let slots: Vec<usize> = (0..t.len())
+        .filter(|&i| t[i] == crate::drain::WILDCARD)
+        .collect();
+    let mut first_seen: Vec<Option<String>> = vec![None; slots.len()];
+    let mut varies = vec![false; slots.len()];
+    for other in titles {
+        let m = template(other);
+        let toks: Vec<&str> = m.split_whitespace().collect();
+        if toks.len() != t.len() {
+            continue;
+        }
+        for (k, &i) in slots.iter().enumerate() {
+            match &first_seen[k] {
+                None => first_seen[k] = Some(toks[i].to_string()),
+                Some(v) if v != toks[i] => varies[k] = true,
+                _ => {}
+            }
+        }
+    }
+    if !varies.iter().any(|&v| v) {
+        return title.to_string();
+    }
+    let mut out: Vec<&str> = own.clone();
+    for (k, &i) in slots.iter().enumerate() {
+        if varies[k] {
+            out[i] = crate::drain::WILDCARD;
+        }
+    }
+    out.join(" ")
+}
+
 fn floor_char(s: &str, max: usize) -> usize {
     let mut i = s.len().min(max);
     while !s.is_char_boundary(i) {
@@ -1127,7 +1182,7 @@ mod tests {
             e.iter().map(|f| &f.title).collect::<Vec<_>>()
         );
         let login = e.iter().find(|f| f.title.contains("Login")).unwrap();
-        assert!(login.title.ends_with("(×3)"));
+        assert_eq!(login.title, "Login failed for user <*> (×3)");
         assert!(login.evidence.iter().any(|x| x.kind == "values"
             && x.text.contains("alice ×2")
             && x.text.contains("bob ×1")));

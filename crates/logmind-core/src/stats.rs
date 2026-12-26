@@ -73,10 +73,21 @@ pub struct Burst {
 /// as zero. A burst needs a peak bucket with modified z > 3.5, at least 5 events in that bucket
 /// and at least 10 events in the burst window.
 pub fn detect_burst(times: &[i64]) -> Option<Burst> {
+    detect_burst_within(times, None)
+}
+
+/// As [`detect_burst`], with the timeline of the whole log (`span` = first and last timestamp
+/// of any line). Quiet stretches before and after the errors then count as the baseline, so
+/// an incident whose errors all fall in one minute is still found.
+pub fn detect_burst_within(times: &[i64], span: Option<(i64, i64)>) -> Option<Burst> {
     if times.len() < 10 {
         return None;
     }
-    let (min, max) = (*times.iter().min()?, *times.iter().max()?);
+    let (mut min, mut max) = (*times.iter().min()?, *times.iter().max()?);
+    if let Some((a, b)) = span {
+        min = min.min(a);
+        max = max.max(b);
+    }
     let span = max - min;
     let per = span / 20_000 + 1;
     let bucket = MINUTE.max((per + MINUTE - 1) / MINUTE * MINUTE);
@@ -172,6 +183,11 @@ mod tests {
         let t: Vec<i64> = (0..300).map(|i| i * 12_000).collect(); // 5 per minute, evenly
         assert!(detect_burst(&t).is_none());
         assert!(detect_burst(&[0, 1, 2]).is_none());
+        // All errors in one minute: invisible without the log's own timeline, found with it.
+        let one: Vec<i64> = (0..40).map(|i| 30 * MINUTE + i * 1000).collect();
+        assert!(detect_burst(&one).is_none());
+        let b = detect_burst_within(&one, Some((0, 60 * MINUTE))).unwrap();
+        assert_eq!((b.start_ms, b.total, b.first), (30 * MINUTE, 40, 0));
         // everything in one minute: no baseline to compare with
         let t: Vec<i64> = (0..50).map(|i| i * 100).collect();
         assert!(detect_burst(&t).is_none());

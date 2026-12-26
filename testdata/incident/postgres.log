@@ -1,0 +1,4 @@
+2024-05-01 11:58:10.000 +0200 LOG  checkpoint starting: time
+2024-05-01 11:59:40.000 +0200 LOG  checkpoint complete
+2024-05-01 12:00:00.100 +0200 PANIC  could not write to file "pg_wal/xlogtemp.31": No space left on device
+2024-05-01 12:00:00.200 +0200 LOG  database system is shut down

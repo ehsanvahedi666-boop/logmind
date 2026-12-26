@@ -76,3 +76,50 @@ fn demo_project_links_runtime_error_to_config_and_frames_to_code() {
         .iter()
         .any(|f| f.rule_id == "json.trailing_comma" && f.fix.is_some()));
 }
+
+/// Two services, two clocks: the database logs local time (+02:00), the application logs UTC.
+/// The disk-full panic in postgres.log must be found as the root cause of the application's
+/// connection errors 400 ms later, the error burst must be found against the quiet half hour
+/// before it, and the varying user name must not name the login-failure group.
+#[test]
+fn cross_file_incident_on_two_clocks() {
+    let (r, _) = Engine::new(2)
+        .analyze_paths(&[testdata("incident")], &Progress::default())
+        .unwrap();
+    let find = |rule: &str| {
+        r.findings
+            .iter()
+            .find(|f| f.rule_id == rule)
+            .unwrap_or_else(|| panic!("{} missing", rule))
+    };
+    let disk = find("log.disk.full");
+    assert!(disk.file.ends_with("postgres.log"));
+    assert_eq!(disk.role, Role::RootCause);
+    assert!(!disk.title.starts_with("+0200"), "{}", disk.title);
+    let db = find("log.db.connection_refused");
+    assert!(db.file.ends_with("app.log"));
+    assert_ne!(db.role, Role::Independent);
+    let chain = r
+        .chains
+        .iter()
+        .find(|c| c.reasoning.iter().any(|x| x.contains("postgres.log")))
+        .expect("cross-file chain");
+    assert!(chain.reasoning[0].starts_with("Incident timeline: 2024-05-01 10:00:00"));
+    assert!(chain
+        .reasoning
+        .iter()
+        .any(|x| x.contains("started 400 ms after")));
+    let burst = find("log.error_burst");
+    assert!(
+        burst.title.contains("60 errors") && burst.title.contains("10:00:00"),
+        "{}",
+        burst.title
+    );
+    assert_eq!(
+        find("log.win.sql.18456").title,
+        "Login failed for user <*> (×8)"
+    );
+    assert!(find("log.perf.slow_operations")
+        .title
+        .contains("max 12400 ms"));
+}

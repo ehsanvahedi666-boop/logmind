@@ -5,7 +5,8 @@
 **Log analysis and root cause (engine)**
 - One clock for all logs: ISO 8601 with offsets, syslog, Apache/IIS access logs, Windows `5/1/2024 10:00:00 PM`, dotted European dates, RFC 1123, Java/Go default dates and epoch fields in JSON logs are converted to a common time; clock-only logs handle midnight roll-over.
 - Error groups are found with Drain-style template mining instead of exact text: "Login failed for user alice" and "… bob" are one group with the values listed, while different failures that look alike stay separate.
-- Error bursts are detected statistically (modified z-score over the real timeline) and point to the first error of the burst as the likely trigger.
+- Error bursts are detected statistically (modified z-score over the log's whole timeline, so quiet periods count as the baseline even when every error falls in one minute) and point to the first error of the burst as the likely trigger.
+- A group whose messages differ only in a value is titled with `<*>` at that position ("Login failed for user <*> (×8)") instead of the first value seen; the values are listed in the evidence.
 - Slow operations: p50/p95/p99 and the slowest operations by name.
 - Root-cause analysis weighs how close in time a possible cause is, ignores causes more than an hour before the effect, works across several log files, and explains each link with the time gap and a score. Each chain starts with the incident timeline.
 
