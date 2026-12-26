@@ -12,6 +12,11 @@
 | Robustness, scenarios (new: cross-file incident with two time zones in `testdata/incident`), CLI | `cargo test --workspace` | 12 + 3 + 6 | **PASS** |
 | Browser E2E (new: cross-file incident on the root-cause page — timeline and "400 ms after" link reasons) | `node tests/e2e/run.mjs` | 18 | **PASS** 18/18 |
 
+| CI run 51959039903 (commit 736fe69), Linux job: tests, E2E 18/18, .deb build, desktop smoke under Xvfb | `.github/workflows/ci.yml` | — | **PASS** |
+| CI run 51959039903, Windows job (Windows Server 2022 Datacenter): tests, NSIS build, silent install, launch + database creation (27.8 MB working set), Start-menu shortcut, silent uninstall | `.github/workflows/ci.yml` | — | **PASS** |
+
+Not run for 0.3.0: the manual Windows 10/11 GUI checks (**NOT RUN**; the Windows CI job runs on Windows Server 2022). Installer from that run: `LogMind_0.3.0_x64-setup.exe`, SHA-256 `3d6237fa9f0719a5c52341fdb8168fe4135cc4d940c971e7a53246303009b36f`.
+
 Defects found by the new tests and fixed in 0.3.0:
 
 | Found by | Defect | Fix |
