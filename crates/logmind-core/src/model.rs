@@ -338,7 +338,14 @@ pub struct Chain {
     pub root_finding: String,
     pub members: Vec<String>,
     pub confidence: Confidence,
+    /// Report text: the incident timeline (if known) followed by every link's reason.
     pub reasoning: Vec<String>,
+    /// "Incident timeline: …" when the chain's findings have comparable times.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<String>,
+    /// The reason of each member's link, aligned with `members` (empty when none).
+    #[serde(default)]
+    pub links: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

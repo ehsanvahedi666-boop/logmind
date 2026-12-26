@@ -41,7 +41,14 @@ export function rcaView(go) {
   const chains = a.chains.map((c) => {
     const root = byId.get(c.root_finding);
     const members = c.members.map((id) => byId.get(id)).filter(Boolean).filter((f) => f.id !== c.root_finding);
-    const body = h('div', { class: 'chain-body' }, root ? node(root, true, root.root_cause || root.explanation) : null, members.map((m, i) => node(m, false, c.reasoning[i + 1] || c.reasoning[i] || '')));
+    // `links` is aligned with `members` (0.3+); analyses saved by 0.2 only have `reasoning`.
+    const reasonOf = (m) => {
+      const k = c.members.indexOf(m.id);
+      return c.links && c.links.length ? (c.links[k] || '') : (c.reasoning[k] || '');
+    };
+    const body = h('div', { class: 'chain-body' },
+      c.timeline ? h('div', { class: 'timeline small muted', 'data-testid': 'chain-timeline' }, c.timeline) : null,
+      root ? node(root, true, root.root_cause || root.explanation) : null, members.map((m) => node(m, false, reasonOf(m))));
     let expanded = true;
     const head = h('div', { class: 'chain-head', tabindex: '0', role: 'button', 'aria-expanded': 'true', onClick: () => { expanded = !expanded; body.classList.toggle('hidden', !expanded); head.setAttribute('aria-expanded', String(expanded)); } },
       h('span', { class: 'chip conf-low mono' }, c.id), h('b', { class: 'grow' }, c.title), h('span', { class: 'small muted' }, t('rca.members', { n: num(members.length) })), confChip(c.confidence));

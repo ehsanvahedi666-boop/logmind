@@ -10,7 +10,7 @@
 | Heavy fuzzing, release build, 2 500 mutations per corpus file and seeds 1–5 (177 500 inputs per seed, 887 500 in all) plus seed 7 × 2 000 | `LM_FUZZ_SEED=n LM_FUZZ_ITERS=2500 cargo test --release -p logmind-core --test stress mutation` | — | **PASS** after the fixes below; slowest single input 342 ms |
 | Throughput guard (new): 28 large valid and broken inputs, every analyzer ≤ 2 s in release | `cargo test --release -p logmind-core --test perf_probe` | 1 | **PASS** |
 | Robustness, scenarios (new: cross-file incident with two time zones in `testdata/incident`), CLI | `cargo test --workspace` | 12 + 3 + 6 | **PASS** |
-| Browser E2E | `node tests/e2e/run.mjs` | 17 | **PASS** 17/17 |
+| Browser E2E (new: cross-file incident on the root-cause page — timeline and "400 ms after" link reasons) | `node tests/e2e/run.mjs` | 18 | **PASS** 18/18 |
 
 Defects found by the new tests and fixed in 0.3.0:
 
@@ -23,6 +23,7 @@ Defects found by the new tests and fixed in 0.3.0:
 | mutation fuzzing | 9-digit epoch timestamps were not read | pattern widened, range starts at 2000 |
 | nesting test | 50 000 nested YAML sequences overflowed the stack and killed the process | depth pre-check (`yaml.too_deep`) and 32 MiB worker stacks |
 | incident scenario | errors that all fell in one minute were never reported as a burst (the baseline only covered the errors' own time range) | the log's whole timeline is the baseline |
+| E2E incident test | the root-cause page paired each link with the next member's reason (index shifted by one) | chains carry `links` aligned with `members` and a separate `timeline` |
 | incident scenario | a zone after the time (`12:00:00.100 +0200 PANIC …`) stayed in the message title | zone stripped with the timestamp |
 | throughput guard / bench | JSON diagnosis was quadratic (line numbers recounted from the file start for every bracket): a 5.5 MB file took **300 s** in 0.2.0 | line index with binary search: 0.23 s |
 

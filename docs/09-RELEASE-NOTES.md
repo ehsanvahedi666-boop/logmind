@@ -8,6 +8,7 @@
 - Error bursts are detected statistically (modified z-score over the log's whole timeline, so quiet periods count as the baseline even when every error falls in one minute) and point to the first error of the burst as the likely trigger.
 - A group whose messages differ only in a value is titled with `<*>` at that position ("Login failed for user <*> (×8)") instead of the first value seen; the values are listed in the evidence.
 - Slow operations: p50/p95/p99 and the slowest operations by name.
+- The root-cause page shows each chain's incident timeline, and every link shows its own reason (0.2 could show the reason of the neighbouring link).
 - Root-cause analysis weighs how close in time a possible cause is, ignores causes more than an hour before the effect, works across several log files, and explains each link with the time gap and a score. Each chain starts with the incident timeline.
 
 **Fixed (found by the new stress tests)**

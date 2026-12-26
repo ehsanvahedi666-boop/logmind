@@ -14,6 +14,8 @@ const work = mkdtempSync(join(tmpdir(), 'lm-e2e-'));
 const data = join(work, 'data');
 const proj = join(work, 'demo-project');
 cpSync(join(root, 'testdata/demo-project'), proj, { recursive: true });
+const incident = join(work, 'incident');
+cpSync(join(root, 'testdata/incident'), incident, { recursive: true });
 const shots = process.env.E2E_SHOTS || join(root, 'test-results/e2e');
 mkdirSync(shots, { recursive: true });
 
@@ -248,6 +250,19 @@ await test('Windows Event Viewer export is parsed and explained', async () => {
   await page.click('tr.frow:has-text("Bad block")');
   await page.waitForSelector('[data-testid="fix-steps"] li');
   await shot('11-windows-event');
+});
+
+await test('cross-file incident: timeline and time-stamped link reasons on the root cause page', async () => {
+  await page.click('[data-nav="dashboard"]');
+  await page.fill('input[placeholder*="path"]', incident);
+  await page.click('[data-testid="analyze-path"]');
+  await page.waitForSelector('[data-testid="findings"] tr.frow:has-text("Error burst")', { timeout: 20000 });
+  await page.click('[data-nav="rca"]');
+  const tl = await page.textContent('[data-testid="chain-timeline"]');
+  assert(tl.startsWith('Incident timeline: 2024-05-01 10:00:00'), tl);
+  const reasons = await page.locator('[data-testid="chain"] .reason').allTextContents();
+  assert(reasons.some((r) => r.includes('400 ms after') && r.includes('postgres.log')), reasons.join(' | '));
+  await shot('12-incident-rca');
 });
 
 await test('about page shows diagnostics and support matrix', async () => {

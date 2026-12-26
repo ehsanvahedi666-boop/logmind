@@ -327,6 +327,8 @@ pub fn investigate(r: &mut AnalysisResult) {
         let chain_id = format!("C{}", k + 1);
         let mut conf = Confidence::High;
         let mut reasoning = vec![];
+        let mut links = vec![];
+        let mut timeline = None;
         for &m in &members {
             let mut cur = m;
             let mut guard = 0;
@@ -338,9 +340,9 @@ pub fn investigate(r: &mut AnalysisResult) {
                     break;
                 }
             }
-            if let Some(l) = parent_of.get(&m) {
-                reasoning.push(l.reason.clone());
-            }
+            let reason = parent_of.get(&m).map(|l| l.reason.clone());
+            links.push(reason.clone().unwrap_or_default());
+            reasoning.extend(reason);
         }
         let times: Vec<EventTime> = std::iter::once(root)
             .chain(members.iter().copied())
@@ -355,16 +357,15 @@ pub fn investigate(r: &mut AnalysisResult) {
                     .iter()
                     .all(|&m| r.findings[m].file == r.findings[root].file)
             {
-                reasoning.insert(
-                    0,
-                    format!(
-                        "Incident timeline: {} to {} ({}), {} related findings.",
-                        crate::timeparse::show(t0, precise),
-                        crate::timeparse::show(t1, precise),
-                        crate::timeparse::human_gap(t1 - t0),
-                        members.len() + 1
-                    ),
+                let line = format!(
+                    "Incident timeline: {} to {} ({}), {} related findings.",
+                    crate::timeparse::show(t0, precise),
+                    crate::timeparse::show(t1, precise),
+                    crate::timeparse::human_gap(t1 - t0),
+                    members.len() + 1
                 );
+                reasoning.insert(0, line.clone());
+                timeline = Some(line);
             }
         }
         let root_sig_kind = sigs(&r.findings[root]).first().map(|s| kind_of(s));
@@ -419,6 +420,8 @@ pub fn investigate(r: &mut AnalysisResult) {
             members: member_ids,
             confidence: conf,
             reasoning,
+            timeline,
+            links,
         });
     }
     r.chains = out_chains;
